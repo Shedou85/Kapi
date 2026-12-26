@@ -36,8 +36,10 @@ nav button[aria-current] { border-color: #8BE03F; background: rgba(35,84,24,.95)
 .summary-row { display: flex; align-items: center; gap: 10px; }
 .summary img { width: 72px; height: 101px; transition: filter .6s; }
 .dry img, .offline img { filter: saturate(.7) sepia(.25); }
+.summary .photo { height: 72px; }
+img.photo { aspect-ratio: 1; object-fit: cover; border-radius: 18px; }
 .numbers { min-width: 0; display: grid; gap: 4px; }
-.name { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { font-size: 19px; line-height: 23px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .moisture, .temperature { display: flex; align-items: center; gap: 8px; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .moisture { font-size: 31px; line-height: 38px; font-weight: 900; }
 .bar { display: block; height: 18px; margin-top: 12px; border-radius: 9px; background: rgba(255,249,234,.24); overflow: hidden; }
@@ -89,6 +91,7 @@ dd { margin: 0; font-weight: 800; font-size: 17px; }
 .portrait { flex: none; width: 190px; align-self: flex-start; padding: 18px 14px; border-radius: 24px; background: #DCEBC4; text-align: center; }
 .portrait.dry, .portrait.hot { background: #FFE0B8; }
 .portrait img { width: 124px; }
+.portrait .photo { width: 160px; }
 .portrait b { font-size: 30px; font-weight: 900; }
 .facts { flex: 1; min-width: 0; }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 66px; padding: 8px 0; border-bottom: 2px solid #EBE5CB; }
@@ -97,9 +100,18 @@ dd { margin: 0; font-weight: 800; font-size: 17px; }
 .stepper button { width: 48px; height: 48px; border-radius: 24px; background: var(--green); color: var(--cream); font-size: 26px; line-height: 1; }
 .stepper output { width: 82px; text-align: center; font-size: 21px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .facts dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; margin: 12px 0 16px; }
-.add { display: grid; gap: 12px; max-width: 460px; margin-top: 18px; }
-.add label { display: grid; gap: 4px; font-weight: 800; }
-.add input, .add select { height: 48px; width: 100%; padding: 0 16px; border: 2px solid #C9C6A8; border-radius: 16px; background: #fff; color: var(--ink); font-weight: 600; }
+.title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.title > div { min-width: 0; overflow-wrap: anywhere; }
+.plant-form { display: flex; gap: 26px; margin-top: 16px; }
+.photo-pick { flex: none; width: 190px; display: grid; gap: 10px; align-content: start; justify-items: center; text-align: center; }
+.photo-pick img { height: 184px; }
+.photo-pick > button, .file { width: 100%; }
+.file { position: relative; display: grid; place-items: center; font-weight: 800; cursor: pointer; }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file:focus-within { outline: 3px solid var(--green); outline-offset: 3px; }
+.fields { flex: 1; min-width: 0; display: grid; gap: 10px; }
+.fields label { display: grid; gap: 4px; font-weight: 800; }
+.fields input, .fields select { height: 48px; width: 100%; padding: 0 16px; border: 2px solid #C9C6A8; border-radius: 16px; background: #fff; color: var(--ink); font-weight: 600; }
 .empty { display: grid; gap: 14px; align-content: center; justify-items: start; padding: 26px; }
 .settings .line { min-height: 78px; }
 .switch { position: relative; flex: none; width: 80px; height: 48px; border-radius: 24px; background: #8A8B74; transition: background .2s; }
@@ -132,7 +144,8 @@ dd { margin: 0; font-weight: 800; font-size: 17px; }
   .stats { padding-left: 0; justify-content: space-between; gap: 12px; }
 }
 @media (max-width: 599px) {
-  .detail { flex-direction: column; }
+  .detail, .plant-form { flex-direction: column; }
+  .photo-pick { width: 100%; }
   .portrait { width: 100%; display: flex; align-items: center; justify-content: center; gap: 24px; padding: 14px; }
   .portrait img { width: 76px; }
   .scene .bubble { width: 47%; right: 0; font-size: 16px; }

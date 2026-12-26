@@ -15,7 +15,7 @@ export interface PlantView extends Plant {
   lastWatering: number | null;
   sensor: SensorInfo | undefined;
 }
-export type PlantDraft = Pick<Plant, 'name' | 'place' | 'sensorId'>;
+export type PlantDraft = Pick<Plant, 'name' | 'place' | 'sensorId' | 'photo'>;
 
 // Kai atsiras tikri jutikliai, čia pakeičiamas tik šaltinis.
 const sample = new SampleSource(store);

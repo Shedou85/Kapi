@@ -14,4 +14,10 @@ export function load<T>(key: string, fallback: T): T {
   const saved = store.getItem(key);
   return saved ? JSON.parse(saved) : fallback;
 }
-export const save = (key: string, value: unknown) => store.setItem(key, JSON.stringify(value));
+export function save(key: string, value: unknown) {
+  try {
+    store.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    console.warn('Nepavyko išsaugoti', key, error);
+  }
+}

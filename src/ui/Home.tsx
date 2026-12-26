@@ -1,6 +1,7 @@
 import type { PlantView } from '../useKapi';
 import type { PageProps } from './App';
 import { Badge, Drop, Thermometer } from './icons';
+import { PlantPhoto } from './PlantForm';
 import { degrees, nextWatering, percent, STATUS_TEXT } from './text';
 
 function speech(plants: PlantView[]) {
@@ -22,7 +23,7 @@ function Card({ plant: p, go, onWater }: { plant: PlantView; go: PageProps['go']
     <section className={`card ${p.status}`}>
       <button className="summary" onClick={() => go('plants', p.id)} aria-label={`Atidaryti: ${p.name}`}>
         <span className="summary-row">
-          <img src="./img/plant.webp" alt="" />
+          <PlantPhoto photo={p.photo} />
           <span className="numbers">
             <span className="name">{p.name}</span>
             <span className="moisture"><Drop />{p.reading ? percent(p.reading.moisture) : '–'}</span>

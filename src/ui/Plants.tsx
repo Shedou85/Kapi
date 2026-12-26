@@ -1,5 +1,6 @@
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
 import type { PageProps } from './App';
+import { PlantForm, PlantPhoto } from './PlantForm';
 import { ago, degrees, nextWatering, percent, STATUS_TEXT } from './text';
 
 function Stepper({ label, hint, value, unit, step, min, max, onChange }: { label: string; hint: string; value: number; unit: string; step: number; min: number; max: number; onChange: (v: number) => void }) {
@@ -17,44 +18,32 @@ function Stepper({ label, hint, value, unit, step, min, max, onChange }: { label
 
 export function Plants({ kapi, go, plantId }: PageProps) {
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const plant = kapi.plants.find((p) => p.id === plantId);
   const form = adding || !plant;
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    const name = String(data.get('name')).trim();
-    if (!name) return;
-    const id = kapi.add({ name, place: String(data.get('place')).trim(), sensorId: String(data.get('sensor')) });
-    setAdding(false);
-    go('plants', id);
-  };
-
   return (
     <section className="paper plants">
       <div className="pills">
-        {kapi.plants.map((p) => <button key={p.id} aria-pressed={!form && p.id === plantId} onClick={() => { setAdding(false); setRemoving(false); go('plants', p.id); }}>{p.name}</button>)}
-        <button aria-pressed={form} onClick={() => setAdding(true)}>+ Pridėti augalą</button>
+        {kapi.plants.map((p) => <button key={p.id} aria-pressed={!form && p.id === plantId} onClick={() => { setAdding(false); setEditing(false); setRemoving(false); go('plants', p.id); }}>{p.name}</button>)}
+        <button aria-pressed={form} onClick={() => { setEditing(false); setAdding(true); }}>+ Pridėti augalą</button>
       </div>
       {form ? (kapi.freeSensors.length ? (
-        <form className="add" onSubmit={submit}>
-          <h2>Naujas augalas</h2>
-          <label>Pavadinimas<input name="name" required maxLength={24} placeholder="Pvz., Monstera" autoComplete="off" /></label>
-          <label>Vieta<input name="place" maxLength={40} placeholder="Pvz., svetainė, prie lango" autoComplete="off" /></label>
-          <label>Jutiklis<select name="sensor">{kapi.freeSensors.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-          <div className="buttons"><button className="primary">Pridėti</button>{plant && <button type="button" className="outline" onClick={() => setAdding(false)}>Atšaukti</button>}</div>
-        </form>
+        <PlantForm title="Naujas augalas" submitLabel="Pridėti" sensors={kapi.freeSensors}
+          onSubmit={(draft) => { setAdding(false); go('plants', kapi.add(draft)); }} onCancel={plant && (() => setAdding(false))} />
       ) : <div className="empty"><h2>Laisvų jutiklių nėra</h2><p>Kiekvienam augalui reikia savo jutiklio. Pašalink augalą, kurio nebestebi, ir jo jutiklis atsilaisvins.</p></div>
+      ) : editing ? (
+        <PlantForm key={plant.id} title="Keisti augalą" submitLabel="Išsaugoti" plant={plant} sensors={kapi.sensors.filter((s) => s.id === plant.sensorId || kapi.freeSensors.includes(s))}
+          onSubmit={(draft) => { kapi.change(plant.id, draft); setEditing(false); }} onCancel={() => setEditing(false)} />
       ) : (
         <div className="detail">
           <div className={`portrait ${plant.status}`}>
-            <img src="./img/plant.webp" alt="" />
+            <PlantPhoto photo={plant.photo} />
             <div><b>{plant.reading ? percent(plant.reading.moisture) : '–'}</b><p>{STATUS_TEXT[plant.status].title}</p></div>
           </div>
           <div className="facts">
-            <h2>{plant.name}</h2>
-            <p>{plant.place}</p>
+            <div className="title"><div><h2>{plant.name}</h2><p>{plant.place}</p></div><button className="outline" onClick={() => { setRemoving(false); setEditing(true); }}>Redaguoti</button></div>
             <Stepper label="Įspėti, kai drėgmė mažesnė nei" hint="Kapi primins palaistyti." value={plant.minMoisture} unit="%" step={5} min={10} max={75} onChange={(minMoisture) => kapi.change(plant.id, { minMoisture })} />
             <Stepper label="Įspėti, kai šilčiau nei" hint="Kapi pasiūlys vėsesnę vietą." value={plant.maxTemperature} unit="°C" step={1} min={20} max={40} onChange={(maxTemperature) => kapi.change(plant.id, { maxTemperature })} />
             <dl>

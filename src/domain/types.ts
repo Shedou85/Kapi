@@ -11,6 +11,8 @@ export interface Plant {
   name: string;
   place: string;
   sensorId: string;
+  /** Sumažinta nuotrauka (data: adresas). */
+  photo?: string;
   minMoisture: number;
   maxTemperature: number;
   /** Kada žmogus paspaudė „Jau palaisčiau“. */
