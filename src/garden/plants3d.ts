@@ -27,6 +27,18 @@ export function solid(parent: Object3D, geometry: BufferGeometry, material: Mate
   return mesh;
 }
 
+/** Išlenktas lapas, augantis nuo pradžios taško aukštyn. */
+export function createLeaf() {
+  const leaf = new PlaneGeometry(1, 1, 4, 8);
+  const p = leaf.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) + 0.5, x = p.getX(i), w = 0.52 * sin(PI * t ** 0.72) ** 0.85;
+    p.setXYZ(i, x * w, t * cos(t * 0.75), t * t * 0.38 + abs(x) * w * 0.22);
+  }
+  leaf.computeVertexNormals();
+  return leaf;
+}
+
 interface LeafSpec { turn: number; y: number; tilt: number; size: number; out: number }
 export interface PlantModel { group: Group; /** 0 – žvalus, 1 – nuvytęs. */ droop: (amount: number) => void }
 
@@ -37,13 +49,7 @@ export function createPlantKit() {
   const pot = new LatheGeometry([[0, 0], [0.095, 0], [0.135, 0.2], [0.15, 0.2], [0.153, 0.25], [0.13, 0.25], [0.125, 0.215], [0, 0.215]].map(([x, y]) => new Vector2(x, y)), 28);
   const clay = matte('#c0683a', { roughness: 0.9 }), soil = matte('#3a2416', { roughness: 1 }), stem = matte('#5c7a2c');
   const soilShape = new CircleGeometry(0.128, 24);
-  const leaf = new PlaneGeometry(1, 1, 4, 8);
-  const p = leaf.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const t = p.getY(i) + 0.5, x = p.getX(i), w = 0.52 * sin(PI * t ** 0.72) ** 0.85;
-    p.setXYZ(i, x * w, t * cos(t * 0.75), t * t * 0.38 + abs(x) * w * 0.22);
-  }
-  leaf.computeVertexNormals();
+  const leaf = createLeaf();
   const veins = paint(128, 256, (g) => {
     const fill = g.createLinearGradient(0, 256, 0, 0);
     fill.addColorStop(0, '#5fae35'); fill.addColorStop(1, '#a5dc5c');
@@ -121,7 +127,7 @@ export function createPlantKit() {
         blossom(branch, x, y, z, r);
         return { branch, x, z };
       });
-      return { group, droop: (d) => { set(d); for (const h of heads) h.branch.rotation.set(h.z * 4.5 * d, 0, -h.x * 4.5 * d); } };
+      return { group, droop: (d) => { set(d); for (const h of heads) h.branch.rotation.set(h.z * (h.z > 0.1 ? 1 : 4.5) * d, 0, -h.x * 4.5 * d); } };
     },
     () => { const group = potted(); return { group, droop: leaves(group, [...ring(8, 0.2, 1.1, 0.28), ...ring(7, 0.24, 0.6, 0.32), ...ring(4, 0.25, 0.2, 0.28)], '#c9ef9a') }; },
     () => { const group = potted('#e8dcc0'); return { group, droop: leaves(group, ring(9, 0.2, 0.12, 0.5, 0.05), '#8fc27a') }; },

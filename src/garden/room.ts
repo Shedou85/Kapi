@@ -1,10 +1,11 @@
 import {
-  ACESFilmicToneMapping, BoxGeometry, type BufferGeometry, CanvasTexture, DirectionalLight, EquirectangularReflectionMapping, HemisphereLight, InstancedMesh,
-  type Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, SphereGeometry, SRGBColorSpace,
+  ACESFilmicToneMapping, AdditiveBlending, Color, BoxGeometry, type BufferGeometry, CanvasTexture, DirectionalLight, EquirectangularReflectionMapping, HemisphereLight, InstancedMesh,
+  type Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, SphereGeometry, SRGBColorSpace,
   Texture, TextureLoader, Vector3, WebGLRenderer,
 } from 'three';
 import type { Actor } from './actor';
 import type { Brain, GardenPlant, Spot } from './brain';
+import { createSign } from './sign';
 import { createPlantKit, matte, paint, type PlantModel, random, solid } from './plants3d';
 
 const { sin, PI, min, max } = Math;
@@ -12,15 +13,15 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
 
 // Lentynų aukščiai ir gyliai. Ant apatinių dviejų stovi žmogaus augalai.
-const SHELVES = [{ y: 0.14, z: -0.42, depth: 0.52 }, { y: 0.74, z: -0.86, depth: 0.34 }, { y: 1.26, z: -1, depth: 0.3 }];
+const SHELVES = [{ y: 0.14, z: -0.47, depth: 0.62 }, { y: 0.74, z: -0.9, depth: 0.42 }, { y: 1.26, z: -1, depth: 0.3 }];
 const PER_SHELF = 5;
 export const MAX_PLANTS = PER_SHELF * 2;
 
-/** Augalai išdėstomi tolygiai: iki penkių apačioje, kiti lentyna aukščiau. */
+/** Iki penkių augalų stovi apačioje, kiti lentyna aukščiau, tarpuose, kad apatiniai jų neuždengtų. */
 export function layout(ids: string[]): Map<string, Spot> {
   const rows = [ids.slice(0, PER_SHELF), ids.slice(PER_SHELF, MAX_PLANTS)];
   return new Map(rows.flatMap((row, r) => row.map((id, i) => {
-    const x = row.length === 1 ? 0.9 : mix(-1.6, 1.6, i / (row.length - 1));
+    const x = row.length === 1 ? 0.9 : mix(-1, 1, i / (row.length - 1)) * (r ? 1.2 : 1.6);
     return [id, { x: x * (row.length === 2 ? 0.92 : 1), y: SHELVES[r].y, z: SHELVES[r].z }] as const;
   })));
 }
@@ -43,6 +44,19 @@ const planks = (hue: number, sat: number, light: number, rows: number) => paint(
 });
 
 const DROPS = 70;
+const GLOW = new Color('#ffd98a');
+
+interface Placed {
+  key: string;
+  model: PlantModel;
+  sign: ReturnType<typeof createSign>;
+  halo: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  materials: MeshStandardMaterial[];
+  dry: number;
+  shown: number;
+  glow: number;
+  text: string;
+}
 
 export class Room {
   private renderer: WebGLRenderer;
@@ -55,7 +69,10 @@ export class Room {
   private shadow: Mesh;
   private kit = createPlantKit();
   private decor = new Object3D();
-  private models = new Map<string, { key: string; model: PlantModel; dry: number; shown: number }>();
+  private models = new Map<string, Placed>();
+  private haloMap: Texture;
+  /** Augalas po pelyte, su klaviatūros židiniu arba ką tik paliestas. */
+  highlighted: string | null = null;
   private plants: GardenPlant[] = [];
   private drops: InstancedMesh;
   private water = Array.from({ length: DROPS }, () => ({ age: 9, from: new Vector3(), speed: new Vector3() }));
@@ -75,7 +92,7 @@ export class Room {
     r.toneMapping = ACESFilmicToneMapping;
     r.toneMappingExposure = 1.12;
     r.shadowMap.enabled = true;
-    r.shadowMap.type = PCFSoftShadowMap;
+    r.shadowMap.type = PCFShadowMap;
     const { scene, sun, rim } = this;
 
     const around = background.clone();
@@ -122,6 +139,11 @@ export class Room {
       fill.addColorStop(0, 'rgba(20,8,0,.62)'); fill.addColorStop(1, 'rgba(20,8,0,0)');
       g.fillStyle = fill; g.fillRect(0, 0, 64, 64);
     });
+    this.haloMap = paint(128, 128, (g) => {
+      const fill = g.createRadialGradient(64, 64, 6, 64, 64, 64);
+      fill.addColorStop(0, 'rgba(255,206,110,.7)'); fill.addColorStop(0.45, 'rgba(255,190,80,.32)'); fill.addColorStop(1, 'rgba(255,180,60,0)');
+      g.fillStyle = fill; g.fillRect(0, 0, 128, 128);
+    });
     this.shadow = new Mesh(new PlaneGeometry(1.15, 0.5), new MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }));
     this.shadow.rotation.x = -PI / 2;
     this.shadow.renderOrder = 1;
@@ -135,21 +157,33 @@ export class Room {
   setPlants(plants: GardenPlant[]) {
     this.plants = plants.slice(0, MAX_PLANTS);
     this.spots = layout(this.plants.map((p) => p.id));
-    for (const [id, m] of this.models) if (!this.spots.has(id)) { this.scene.remove(m.model.group); release(m.model.group); this.models.delete(id); }
+    for (const [id, m] of this.models) if (!this.spots.has(id)) { this.drop(m); this.models.delete(id); }
     this.plants.forEach((p, i) => {
       const key = p.photo ?? `plant-${i}`, old = this.models.get(p.id);
       if (old?.key !== key) this.build(p, i, key);
       this.place(p.id);
+      const m = this.models.get(p.id)!, text = [p.name, p.status, Math.round(p.moisture ?? -1)].join();
+      if (m.text !== text) { m.text = text; m.sign.draw(p); }
     });
     this.decorate(this.plants.length > PER_SHELF);
   }
 
   private build(p: GardenPlant, index: number, key: string) {
     const put = (model: PlantModel) => {
-      const old = this.models.get(p.id);
-      if (old) { this.scene.remove(old.model.group); release(old.model.group); }
-      this.models.set(p.id, { key, model, dry: old?.dry ?? 0, shown: -1 });
-      this.scene.add(model.group);
+      const old = this.models.get(p.id), materials: MeshStandardMaterial[] = [];
+      if (old) this.drop(old);
+      // Kiekvienas augalas gauna savo medžiagas, kad šviestų tik jis vienas.
+      model.group.traverse((o) => {
+        if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
+        o.material = o.material.clone();
+        o.material.emissive = GLOW;
+        o.material.emissiveIntensity = 0;
+        materials.push(o.material);
+      });
+      const halo = new Mesh(new PlaneGeometry(1.25, 1.45), new MeshBasicMaterial({ map: this.haloMap, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, toneMapped: false }));
+      this.models.set(p.id, { key, model, sign: old?.sign ?? createSign(), halo, materials, dry: old?.dry ?? 0, shown: -1, glow: old?.glow ?? 0, text: old?.text ?? '' });
+      const placed = this.models.get(p.id)!;
+      this.scene.add(model.group, placed.sign.group, halo);
       this.place(p.id);
     };
     if (!p.photo) return put(this.kit.plant(index));
@@ -166,7 +200,14 @@ export class Room {
     const s = this.spots.get(id), m = this.models.get(id);
     if (!s || !m) return;
     m.model.group.position.set(s.x, s.y, s.z);
-    m.model.group.scale.setScalar(s.y > 0.5 ? 0.85 : 1.08);
+    m.sign.group.position.set(s.x, s.y, s.z + (s.y > 0.5 ? 0.24 : 0.28));
+    m.halo.position.set(s.x, s.y + 0.42, s.z - 0.24);
+  }
+  private drop(m: Placed) {
+    this.scene.remove(m.model.group, m.sign.group, m.halo);
+    release(m.model.group);
+    m.halo.geometry.dispose();
+    m.halo.material.dispose();
   }
   private decorate(secondShelfTaken: boolean) {
     const key = secondShelfTaken ? 'top' : 'both';
@@ -184,6 +225,9 @@ export class Room {
     put(this.kit.plant(2).group, 1, 0.65, 0.8);
   }
 
+  /** Kai įsikrauna šriftas, lentelės perrašomos juo. */
+  redrawSigns() { for (const p of this.plants) this.models.get(p.id)?.sign.draw(p); }
+
   resize(w: number, h: number) {
     this.size = { w: max(1, w), h: max(1, h) };
     this.renderer.setPixelRatio(min(devicePixelRatio || 1, this.ratio));
@@ -194,9 +238,9 @@ export class Room {
 
   /** Nupiešia kadrą. dt = 0 reiškia vieną nejudantį vaizdą. */
   draw(brain: Brain, dt: number) {
-    const { pose } = brain, still = dt === 0;
+    const { body } = brain, still = dt === 0;
     this.time += dt;
-    this.night = still ? +brain.night : damp(this.night, +brain.night, 2, dt);
+    this.night = damp(this.night, brain.night || brain.napping ? 1 : 0, still ? 1e9 : 2, dt || 1);
     const light = 1 - this.night;
     this.sun.intensity = mix(0.7, 3.1, light);
     this.sky.intensity = mix(0.6, 1.15, light);
@@ -209,15 +253,22 @@ export class Room {
       const dry = p.status === 'dry' ? 1 : 0;
       m.dry = still ? dry : damp(m.dry, dry, 1.2, dt);
       if (Math.abs(m.dry - m.shown) > 0.004) { m.shown = m.dry; m.model.droop(m.dry); }
+      m.glow = still ? +(this.highlighted === p.id) : damp(m.glow, this.highlighted === p.id ? 1 : 0, 12, dt);
+      for (const material of m.materials) material.emissiveIntensity = m.glow * 0.07;
+      m.halo.material.opacity = m.glow * 0.7;
+      m.halo.visible = m.glow > 0.01;
+      const size = this.spots.get(p.id)!.y > 0.5 ? 0.8 : 1.08;
+      m.model.group.scale.setScalar(size * (1 + m.glow * 0.07));
+      m.sign.group.scale.setScalar((size > 1 ? 1 : 0.9) * (1 + m.glow * 0.07));
       m.model.group.rotation.z = brain.pouringOn === p.id ? sin(this.time * 13) * 0.012 : 0;
     }
-    this.actor.update(pose, this.time, dt, light);
-    this.shadow.position.set(pose.x, 0.006, pose.z);
+    this.actor.update(brain, this.time, dt);
+    this.shadow.position.set(body.x, 0.006, body.z);
     this.pour(brain.pouringOn, dt);
 
     // Siaurame ekrane kamera seka Kapi, plačiame matoma visa lentyna.
     const { aspect } = this.camera, narrow = aspect < 1.35;
-    const pan = narrow ? min(1.3, max(-1.3, pose.x + sin(pose.yaw) * 0.3)) : pose.x * 0.1;
+    const pan = narrow ? min(1.3, max(-1.3, body.x + sin(body.yaw) * 0.3)) : body.x * 0.1;
     this.pan = still ? pan : damp(this.pan, pan, 2.5, dt);
     this.camera.position.set(this.pan, 1.22, narrow ? 5.5 * min(1.2, max(1, 0.75 / aspect)) : 5 * max(1, 1.72 / aspect));
     this.camera.lookAt(this.pan * 0.9, 0.9, 0);
@@ -230,7 +281,7 @@ export class Room {
     if (seconds > 0.5 || this.time < 2) return;
     this.slow.time += seconds;
     if (++this.slow.frames < 40) return;
-    if (this.slow.time / 40 > 0.03 && this.ratio > 0.75) { this.ratio = this.ratio > 1 ? 1 : 0.75; this.resize(this.size.w, this.size.h); }
+    if (this.slow.time / 40 > 0.03 && (this.ratio > 1 || !this.actor.simplify()) && this.ratio > 0.75) { this.ratio = this.ratio > 1 ? 1 : 0.75; this.resize(this.size.w, this.size.h); }
     this.slow = { time: 0, frames: 0 };
   }
 
@@ -259,14 +310,20 @@ export class Room {
     this.point.set(x, y, z).project(this.camera);
     return { x: (this.point.x * 0.5 + 0.5) * this.size.w, y: (0.5 - this.point.y * 0.5) * this.size.h };
   }
-  tag(id: string) { const s = this.spots.get(id); return s && this.project(s.x, s.y, s.z + 0.2); }
-  mouth(brain: Brain) { return this.project(brain.pose.x, this.actor.height + 0.03, brain.pose.z); }
+  /** Augalo ir lentelės plotas ekrane, kad jį būtų galima paliesti. */
+  area(id: string) {
+    const s = this.spots.get(id);
+    if (!s) return;
+    const a = this.project(s.x - 0.33, s.y + 0.92, s.z), b = this.project(s.x + 0.33, s.y, s.z + 0.22);
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  }
+  aboveKapi() { const { x, y, z } = this.actor.above(new Vector3()); return this.project(x, y, z); }
 
   dispose() {
     this.dead = true;
     release(this.scene);
     this.scene.environment?.dispose();
-    this.actor.dispose();
+    this.haloMap.dispose();
     this.renderer.dispose();
   }
 }

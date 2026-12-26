@@ -1,32 +1,41 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { SRGBColorSpace, TextureLoader } from 'three';
 import { Brain, type GardenPlant } from './brain';
 import background from './img/bg.jpg?inline';
-import laughing from './img/kapi-juokiasi.webp?inline';
-import looking from './img/kapi-ziuri.webp?inline';
-import { createKapi2D } from './kapi2d';
+import { createKapi3D } from './kapi3d';
 import { MAX_PLANTS, Room } from './room';
 import './garden.css';
 
 export type { GardenPlant } from './brain';
+
+export interface GardenHandle { perform: Brain['perform'] }
 
 interface Props {
   plants: GardenPlant[];
   /** Tamsesnė scena ir snaudžianti Kapi. */
   night?: boolean;
   onPlantTap?: (id: string) => void;
+  /** Leidžia paprašyti Kapi konkretaus darbo. */
+  ref?: Ref<GardenHandle>;
   /** Rodoma, jei įrenginys negali piešti 3D scenos. */
   fallback?: ReactNode;
 }
 
 const limit = (v: number, from: number, to: number) => Math.min(Math.max(v, from), Math.max(from, to));
 
-export function Garden({ plants, night = false, onPlantTap, fallback = null }: Props) {
+export function Garden({ plants, night = false, onPlantTap, fallback = null, ref }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), bubble = useRef<HTMLParagraphElement>(null);
   const tags = useRef(new Map<string, HTMLButtonElement>());
-  const live = useRef<{ refresh: () => void; visit: (id: string) => void } | null>(null);
+  const live = useRef<{ refresh: () => void; visit: (id: string) => void; light: (id: string | null) => void; perform: Brain['perform'] } | null>(null);
   const latest = useRef({ plants, night });
   latest.current = { plants, night };
+  const dim = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Pirštu palietus nėra „užvedimo“, todėl paryškinimas trumpam lieka ir pats užgęsta. */
+  const light = (id: string | null, brief = false) => {
+    clearTimeout(dim.current);
+    live.current?.light(id);
+    if (brief) dim.current = setTimeout(() => live.current?.light(null), 1200);
+  };
   const [failed, setFailed] = useState(false);
   const [speech, setSpeech] = useState('');
 
@@ -38,16 +47,15 @@ export function Garden({ plants, night = false, onPlantTap, fallback = null }: P
 
     const draw = (dt: number) => {
       room!.draw(brain, dt);
-      const { clientWidth: w, clientHeight: h } = box.current!;
+      const { clientWidth: w } = box.current!;
       for (const [id, el] of tags.current) {
-        const at = room!.tag(id);
-        el.style.maxWidth = `${Math.max(76, w / Math.min(tags.current.size, 5) - 6)}px`;
-        el.hidden = !at || at.x < -40 || at.x > w + 40;
-        if (at) el.style.transform = `translate(${limit(at.x - el.offsetWidth / 2, 6, w - el.offsetWidth - 6)}px, ${limit(at.y + 4, 6, h - el.offsetHeight - 6)}px)`;
+        const at = room!.area(id);
+        el.hidden = !at || at.x + at.w < 0 || at.x > w;
+        if (at) { el.style.transform = `translate(${at.x}px, ${at.y}px)`; el.style.width = `${at.w}px`; el.style.height = `${at.h}px`; }
       }
       if (brain.speech !== said) setSpeech(said = brain.speech);
-      const b = bubble.current!, head = room!.mouth(brain), x = limit(head.x - b.offsetWidth / 2, 8, w - b.offsetWidth - 8);
-      b.style.transform = `translate(${x}px, ${Math.max(8, head.y - b.offsetHeight)}px)`;
+      const b = bubble.current!, head = room!.aboveKapi(), x = limit(head.x - b.offsetWidth / 2, 8, w - b.offsetWidth - 8);
+      b.style.transform = `translate(${x}px, ${Math.max(x < 150 ? 60 : 8, head.y - b.offsetHeight)}px)`;
       b.style.setProperty('--tail', `${limit(head.x - x, 24, b.offsetWidth - 24)}px`);
     };
     const loop = (now: number) => {
@@ -67,14 +75,19 @@ export function Garden({ plants, night = false, onPlantTap, fallback = null }: P
       if (calm) draw(0);
     };
 
-    const loader = new TextureLoader();
-    Promise.all([background, laughing, looking].map((url) => loader.loadAsync(url))).then((images) => {
+    new TextureLoader().loadAsync(background).then((image) => {
       if (gone) return;
-      for (const t of images) { t.colorSpace = SRGBColorSpace; t.anisotropy = 4; }
-      room = new Room(canvas.current!, images[0], createKapi2D(images[1], images[2]), () => { if (calm) draw(0); });
-      live.current = { refresh, visit: (id) => { brain.visit(id); if (calm) draw(0); } };
+      image.colorSpace = SRGBColorSpace;
+      room = new Room(canvas.current!, image, createKapi3D(), () => { if (calm) draw(0); });
+      live.current = {
+        refresh,
+        visit: (id) => { brain.visit(id); if (calm) draw(0); },
+        light: (id) => { room!.highlighted = id; if (calm) draw(0); },
+        perform: (job) => brain.perform(job),
+      };
       const fit = () => { room!.resize(box.current!.clientWidth, box.current!.clientHeight); draw(0); };
       refresh();
+      void document.fonts.load('800 40px Nunito', 'Aąčęėįšųūž').then(() => { if (!gone) { room!.redrawSigns(); if (calm) draw(0); } }).catch(() => {});
       watcher = new ResizeObserver(fit);
       watcher.observe(box.current!);
       if (!calm) frame = requestAnimationFrame((now) => { last = now; loop(now); });
@@ -87,16 +100,23 @@ export function Garden({ plants, night = false, onPlantTap, fallback = null }: P
   const signature = plants.map((p) => [p.id, p.name, p.status, Math.round(p.moisture ?? -1), p.photo?.length].join()).join('|');
   useEffect(() => live.current?.refresh(), [signature, night]);
 
+  useImperativeHandle(ref, () => ({ perform: (job) => live.current?.perform(job) }), []);
+
   if (failed) return <>{fallback}</>;
   return (
     <div className="garden" ref={box}>
       <canvas ref={canvas} aria-hidden="true" />
       {plants.slice(0, MAX_PLANTS).map((p) => (
         <button
-          key={p.id} className={`garden-tag ${p.status}`}
+          key={p.id} className="garden-plant"
+          aria-label={`${p.name}, ${p.moisture === null ? 'drėgmė nežinoma' : `drėgmė ${Math.round(p.moisture)} %`}`}
           ref={(el) => { if (el) tags.current.set(p.id, el); else tags.current.delete(p.id); }}
-          onClick={() => { live.current?.visit(p.id); onPlantTap?.(p.id); }}
-        >{p.name}<b>{p.moisture === null ? '–' : `${Math.round(p.moisture)} %`}</b></button>
+          onPointerEnter={(e) => { if (e.pointerType === 'mouse') light(p.id); }}
+          onPointerLeave={(e) => { if (e.pointerType === 'mouse') light(null); }}
+          onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) light(p.id); }}
+          onBlur={() => light(null)}
+          onClick={(e) => { light(p.id, (e.nativeEvent as PointerEvent).pointerType !== 'mouse'); live.current?.visit(p.id); onPlantTap?.(p.id); }}
+        />
       ))}
       <p className={`garden-speech ${speech ? 'on' : ''}`} ref={bubble} aria-live="polite">{speech}</p>
     </div>

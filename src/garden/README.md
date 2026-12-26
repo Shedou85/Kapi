@@ -1,4 +1,4 @@
-# Garden: Kapi šiltnamis
+# Garden: Kapi šiltnamis (3D)
 
 Kopijuoti visą aplanką į `src/garden`, tada `npm i three@0.187.0` ir `npm i -D @types/three@0.187`.
 
@@ -11,9 +11,12 @@ Kopijuoti visą aplanką į `src/garden`, tada `npm i three@0.187.0` ir `npm i -
 />
 ```
 
-- Užpildo tėvinį elementą, todėl tėvui reikia aukščio.
-- Paveikslėliai įdėti į paketą, tinklo nereikia. Taip veikia ir Electron `file://`.
-- Kapi laisto tik kai `status` tampa `settling`, t. y. žmogui paspaudus „Jau palaisčiau“. To mygtuko čia nėra, jis lieka programoje.
-- Rodoma iki 10 augalų: 5 apatinėje lentynoje, kiti lentyna aukščiau.
-- `brain.ts` yra elgsena be piešimo, `actor.ts` – sąsaja, `kapi2d.ts` – dabartinė Kapi. 3D Kapi bus dar viena `Actor` realizacija, pakeičiama vienoje `Garden.tsx` eilutėje.
-- Neišbandyta tikrame telefone, Raspberry Pi ir Electron lange.
+- Užpildo tėvinį elementą, todėl tėvui reikia aukščio. Tinklo nereikia.
+- Pavadinimas ir drėgmė užrašyti ant medinės lentelės pačioje scenoje, todėl Kapi praeina prieš ją. Raidėms reikia Nunito 800 ir 900.
+- Virš kiekvieno augalo yra permatomas mygtukas: paryškina užvedus pelytę, palietus ir pasirinkus klaviatūra.
+- Kapi laisto tik kai `status` tampa `settling`. Mygtuko „Jau palaisčiau“ čia nėra, jis lieka programoje.
+- `ref.perform('sweep' | 'wipe' | 'greet' | 'nap')` paprašo konkretaus darbo. Nebūtina: ramiu metu ji dirba pati.
+- Iki 10 augalų: 5 apatinėje lentynoje, kiti lentyna aukščiau.
+- `brain.ts` yra elgsena be piešimo, `kapi3d.ts` – Kapi išvaizda ir judesys, `room.ts` – kambarys, `sign.ts` – lentelės.
+- Lėtame įrenginyje pats sumažina raišką ir kailio sluoksnius.
+- Neišbandyta tikrame telefone ir Raspberry Pi.
