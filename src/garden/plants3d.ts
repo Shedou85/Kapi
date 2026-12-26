@@ -124,7 +124,7 @@ export function createPlantKit() {
     },
     (big) => {
       const { group, grow } = potted(big);
-      const set = leaves(grow, [...ring(7, 0.22, 1.25, 0.27, 0.03), ...ring(7, 0.32, 1, 0.25, 0.03), ...ring(5, 0.4, 0.75, 0.2)], '#b9dc98');
+      const set = leaves(grow, [...ring(7, 0.22, big ? 0.9 : 1.25, 0.27, 0.03), ...ring(7, 0.32, 1, 0.25, 0.03), ...ring(5, 0.4, 0.75, 0.2)], '#b9dc98');
       const heads = [[-0.11, 0.34, 0.06, 0.135], [0.12, 0.38, 0.02, 0.145], [0, 0.31, -0.12, 0.12], [0.03, 0.27, 0.17, 0.11]].map(([x, y, z, r]) => {
         const branch = new Group();
         branch.position.y = 0.22;
