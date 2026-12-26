@@ -17,6 +17,6 @@ Kopijuoti visą aplanką į `src/garden`, tada `npm i three@0.187.0` ir `npm i -
 - Kapi laisto tik kai `status` tampa `settling`. Mygtuko „Jau palaisčiau“ čia nėra, jis lieka programoje.
 - `ref.perform('sweep' | 'wipe' | 'greet' | 'nap')` paprašo konkretaus darbo. Nebūtina: ramiu metu ji dirba pati.
 - Iki 10 augalų: 5 apatinėje lentynoje, kiti lentyna aukščiau.
-- `brain.ts` yra elgsena be piešimo, `kapi3d.ts` – Kapi išvaizda ir judesys, `room.ts` – kambarys, `label.ts` – vazonų etiketės.
+- `brain.ts` yra elgsena be piešimo, `kapi3d.ts` – Kapi išvaizda ir judesys, `fur.ts` – kailis, `fabrics.ts` – audiniai, kasa ir skarda, `room.ts` – kambarys, `label.ts` – vazonų etiketės.
 - Lėtame įrenginyje pats sumažina raišką ir kailio sluoksnius.
 - Neišbandyta tikrame telefone ir Raspberry Pi.

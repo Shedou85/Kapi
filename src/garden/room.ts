@@ -64,6 +64,8 @@ export class Room {
   private camera = new PerspectiveCamera(30, 1, 0.1, 40);
   private sky = new HemisphereLight('#dff0d0', '#6b4526', 1.15);
   private sun = new DirectionalLight('#ffd9a0', 3.1);
+  /** Švelni šviesa iš priekio, kad veidas neliktų tamsus po skrybėle. */
+  private fill = new DirectionalLight('#fff0dc', 0.7);
   private rim = new DirectionalLight('#ffc06a', 2.2);
   private back: MeshBasicMaterial;
   private shadow: Mesh;
@@ -110,7 +112,8 @@ export class Room {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.025;
     rim.position.set(2.5, 2.6, -3);
-    scene.add(this.sky, sun, rim, this.decor, actor.object);
+    this.fill.position.set(0.6, 0.9, 5);
+    scene.add(this.sky, sun, rim, this.fill, this.decor, actor.object);
 
     // Paveikslėlio apačioje nupieštos grindys, todėl imama tik viršutinė dalis.
     background.repeat.set(1, 0.77);
@@ -244,6 +247,7 @@ export class Room {
     const light = 1 - this.night;
     this.sun.intensity = mix(0.7, 3.1, light);
     this.sky.intensity = mix(0.6, 1.15, light);
+    this.fill.intensity = mix(0.25, 0.7, light);
     this.rim.intensity = mix(1, 2.2, light);
     this.back.color.setScalar(mix(0.38, 0.95, light));
 
