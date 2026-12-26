@@ -33,7 +33,7 @@ export interface Goal {
   reach: number;
   pour: number;
   canDrop: number;
-  /** Šlavimo laikas sekundėmis arba null, kai nešluoja. */
+  /** Šlavimo laikas sekundėmis arba null, kai šluota tik nešama vienoje rankoje. */
   sweep: number | null;
 }
 type Act = Generator<void, void, number>;
@@ -41,6 +41,8 @@ type Act = Generator<void, void, number>;
 const { sin, cos, abs, max, min, hypot, atan2, exp } = Math;
 const SPEED = 0.82, FRONT = 0.5;
 export const BROOM = { x: 2.28, z: -0.12 };
+/** Už kurios vietos Kapi paima atremtą šluotą. */
+const HANDLE: Hand = { x: 2.17, y: 0.62, z: -0.19, room: true };
 const rest = (): Goal => ({
   right: { x: -0.33, y: 0.41, z: 0.12 }, left: { x: 0.33, y: 0.41, z: 0.12 }, look: 0, nod: 0, tiltHead: 0, lean: 0, crouch: 0, jump: 0, sit: 0,
   mouth: 0.12, happy: 0, worried: 0, sleep: 0, grip: 0, reach: 0, pour: 0, canDrop: 0, sweep: null,
@@ -286,23 +288,31 @@ export class Brain {
   }
   private *sweep(): Act {
     yield* this.putCan();
-    yield* this.walkTo(1.95, 0.32);
-    yield* this.face(this.facing(BROOM.x, BROOM.z));
+    yield* this.toBroom();
     this.held = 'broom';
     yield* this.hold(0.5);
     this.say('Truputį pašluosiu žemes.', 4);
     yield* this.walkTo(0.75, 0.72);
     for (let i = 0; i < 3; i++) {
-      yield* this.face(-0.75, 0.3);
-      yield* this.hold(1.9, (s) => Object.assign(this.goal, { sweep: s, lean: 0.14, nod: 0.18, tiltHead: sin(s * 5) * 0.06 }));
-      if (i < 2) yield* this.walkTo(this.body.x - 0.42, 0.72);
+      yield* this.readyToSweep(this.face(-0.75, 0.3));
+      yield* this.hold(1.9, (s) => Object.assign(this.goal, { sweep: s, lean: 0.24, nod: -0.05, tiltHead: sin(s * 5) * 0.06 }));
+      if (i < 2) yield* this.readyToSweep(this.walkTo(this.body.x - 0.42, 0.72));
     }
     yield* this.face(0.1);
     yield* this.hold(1.2, () => Object.assign(this.goal, { happy: 1, mouth: 0.5 }));
-    yield* this.walkTo(1.95, 0.32);
-    yield* this.face(this.facing(BROOM.x, BROOM.z));
+    yield* this.toBroom();
     this.held = null;
-    yield* this.hold(0.4);
+    yield* this.hold(0.4, this.reachBroom);
+  }
+  private *toBroom(): Act {
+    yield* this.walkTo(1.98, 0.26);
+    yield* this.face(this.facing(HANDLE.x, HANDLE.z));
+    yield* this.hold(0.45, this.reachBroom);
+  }
+  private reachBroom = () => { Object.assign(this.goal, { right: HANDLE, lean: 0.24 }); };
+  /** Tarp mostų šluota lieka abiejose rankose, šerių nepakeliant. */
+  private *readyToSweep(act: Act): Act {
+    for (let step = act.next(0); !step.done;) { Object.assign(this.goal, { sweep: 0, lean: 0.24 }); step = act.next(yield); }
   }
   private *stroll(): Act {
     yield* this.walkTo(this.body.x > 0.1 ? -0.75 : 0.7, 0.62);

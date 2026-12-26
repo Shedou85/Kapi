@@ -1,6 +1,6 @@
 import {
   BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, Group,
-  LatheGeometry, type Material, MathUtils, MeshBasicMaterial, type Object3D, PlaneGeometry,
+  LatheGeometry, Matrix4, type Material, MathUtils, MeshBasicMaterial, type Object3D, PlaneGeometry,
   Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import type { Actor } from './actor';
@@ -297,10 +297,28 @@ export function createKapi3D(): Actor {
     fur.cover(fore, skin, { length: 0.03, color: '#c67a3c', repeat: [4, 3], comb: [0, 0.9, 0] });
     torso.add(hand);
     scaled(solid(hand, ball(1, 18, 14), paw), 0.06, 0.066, 0.054);
-    for (let i = 0; i < 4; i++) solid(hand, new CapsuleGeometry(0.0195, 0.026, 4, 8), paw, (i - 1.5) * 0.027, 0.055, 0.012).rotation.x = 0.35;
+    const fingers = [-1.5, -0.5, 0.5, 1.5].map((x) => {
+      const root = new Group(), tip = new Group();
+      root.position.x = x * 0.027;
+      hand.add(root);
+      root.add(tip);
+      solid(root, new CapsuleGeometry(0.0195, 0.026, 4, 8), paw, 0, 0.014);
+      solid(tip, new CapsuleGeometry(0.0185, 0.022, 4, 8), paw, 0, 0.012);
+      return { root, tip };
+    });
     solid(hand, new CapsuleGeometry(0.017, 0.02, 4, 8), paw, -s * 0.05, 0.012, 0.02).rotation.z = s * 0.9;
-    return { s, upper, fore, hand, shoulder: V(s * 0.225, 0.69, 0.05), at: V(s * 0.33, 0.41, 0.12) };
+    return { s, upper, fore, hand, fingers, shoulder: V(s * 0.225, 0.69, 0.05), at: V(s * 0.33, 0.41, 0.12) };
   });
+  /** 0 – ištiesti pirštai, 1 – sugniaužti aplink kotą. */
+  function curl({ fingers }: (typeof arms)[number], amount: number) {
+    for (const { root, tip } of fingers) {
+      root.position.y = 0.042;
+      root.position.z = lerp(0.006, 0.026, amount);
+      root.rotation.x = lerp(0.35, 1.35, amount);
+      tip.position.y = lerp(0, 0.038, amount);
+      tip.rotation.x = lerp(0, 1.5, amount);
+    }
+  }
   const point = (o: Object3D, from: Vector3, to: Vector3) => { o.position.copy(from); o.quaternion.setFromUnitVectors(UP, to.clone().sub(from).normalize()); };
   function reach(arm: (typeof arms)[number], target: Vector3) {
     const way = target.clone().sub(arm.shoulder), length = clamp(way.length(), 0.09, BONE * 1.99);
@@ -312,6 +330,22 @@ export function createKapi3D(): Actor {
     point(arm.fore, elbow, tip);
     arm.hand.position.copy(tip).addScaledVector(tip.clone().sub(elbow).normalize(), 0.028);
     arm.hand.quaternion.copy(arm.fore.quaternion);
+    curl(arm, 0);
+  }
+  const across = V(), along = V(), palm = V(), basis = new Matrix4(), turned = new Quaternion();
+  /** Ranka suima kotą: kotas eina skersai delno, pirštai apglėbia jį, nykštys viršuje. */
+  function grasp(arm: (typeof arms)[number], target: Vector3, stick: Vector3, amount: number) {
+    reach(arm, target);
+    if (amount < 0.01) return;
+    across.copy(stick).multiplyScalar(-arm.s);
+    along.copy(UP).applyQuaternion(arm.fore.quaternion);
+    along.addScaledVector(across, -along.dot(across)).normalize();
+    palm.crossVectors(across, along);
+    turned.setFromRotationMatrix(basis.makeBasis(across, along, palm));
+    // Kotas guli delne, o ne eina kiaurai ranką.
+    reach(arm, target.clone().addScaledVector(palm, -0.056 * amount).addScaledVector(along, -0.04 * amount));
+    arm.hand.quaternion.slerp(turned, amount);
+    curl(arm, amount);
   }
   const legs = [-1, 1].map((s) => {
     const leg = solid(root, new CylinderGeometry(0.143, 0.15, 1, 26), denim), cuff = solid(root, new LatheGeometry([[0.146, -0.026], [0.16, -0.026], [0.166, -0.018], [0.166, 0.02], [0.16, 0.028], [0.146, 0.028]].map(([x, y]) => new Vector2(x, y)), 32).rotateX(PI / 2), denim), foot = new Group();
@@ -340,7 +374,7 @@ export function createKapi3D(): Actor {
       can.add(badge);
       for (const k of [-1, 1]) scaled(solid(badge, leaf, green, 0, 0, 0.006), 0.085, 0.13, 0.014).rotation.z = k * 0.85;
     }
-    solid(broom, new CylinderGeometry(0.013, 0.013, 1, 10), matte('#b97a3f'), 0, 0.62);
+    solid(broom, new CylinderGeometry(0.017, 0.017, 0.86, 14), matte('#b97a3f'), 0, 0.57);
     scaled(solid(broom, new CylinderGeometry(0.04, 0.055, 0.05, 12), matte('#5b9440'), 0, 0.17), 1.5, 1, 0.7);
     scaled(solid(broom, new CylinderGeometry(0.05, 0.11, 0.16, 18, 3), matte('#dcb45c', { flatShading: true, roughness: 1 }), 0, 0.08), 1.5, 1, 0.55);
   }
@@ -354,8 +388,8 @@ export function createKapi3D(): Actor {
   type Smooth = Omit<Goal, 'right' | 'left' | 'sweep'>;
   const p: Smooth = { look: 0, nod: 0, tiltHead: 0, lean: 0, crouch: 0, jump: 0, sit: 0, mouth: 0.12, happy: 0, worried: 0, sleep: 0, grip: 0, reach: 0, pour: 0, canDrop: 0 };
   const RATE: Partial<Record<keyof Smooth, number>> = { jump: 30, mouth: 14, reach: 10 };
-  const a1 = new Quaternion(), a2 = new Quaternion(), spot = V();
-  let blink = 2, swing = 0, swingSpeed = 0, lastYaw = 0, lastJump = 0, broomUp = 0;
+  const a1 = new Quaternion(), a2 = new Quaternion(), a3 = new Matrix4(), spot = V();
+  let blink = 2, swing = 0, swingSpeed = 0, lastYaw = 0, lastJump = 0, broomUp = 0, sweeping = 0;
   const toBody = (h: Hand) => (h.room ? torso.worldToLocal(V(h.x, h.y, h.z)) : V(h.x, h.y, h.z));
 
   return {
@@ -444,17 +478,24 @@ export function createKapi3D(): Actor {
       }
 
       broomUp = damp(broomUp, held === 'broom' ? 1 : 0, 9, dt);
-      const stroke = goal.sweep === null ? 0 : sin(goal.sweep * 5);
-      const low = root.localToWorld(V(-0.12 + stroke * 0.2, goal.sweep === null ? 0.1 : max(0, cos(goal.sweep * 5)) * 0.02, 0.4)), high = root.localToWorld(V(-0.16 + stroke * 0.03, 1.05, 0.26));
-      a1.setFromUnitVectors(UP, high.sub(low).normalize()).multiply(a2.setFromAxisAngle(UP, body.yaw));
+      sweeping = damp(sweeping, held === 'broom' && goal.sweep !== null ? 1 : 0, 7, dt);
+      // Nešama šluota stovi prie dešinio šono, šluojant ji įstriža prieš pilvą, o šeriai siekia grindis.
+      const beat = (goal.sweep ?? 0) * 5, stroke = sin(beat);
+      const low = V(-0.42, 0.1 + abs(c) * 0.02 * w, 0.17 - s * 0.03 * w).lerp(V(-0.3 + stroke * 0.24, max(0, cos(beat)) * 0.025, 0.64), sweeping);
+      const high = V(-0.5, 1.1, 0.3).lerp(V(0.06 + stroke * 0.03, 0.75, 0.37), sweeping);
+      root.localToWorld(low);
+      root.localToWorld(high);
+      a1.setFromUnitVectors(UP, high.sub(low).normalize()).multiply(a2.setFromAxisAngle(UP, body.yaw + PI / 2));
       broom.position.lerpVectors(broomHome, low, broomUp);
       broom.quaternion.slerpQuaternions(broomLean, a1, broomUp);
       broom.updateMatrixWorld(true);
-      if (broomUp > 0.05) {
-        hands[0].lerp(torso.worldToLocal(broom.localToWorld(V(0, 0.52, 0))), broomUp);
-        hands[1].lerp(torso.worldToLocal(broom.localToWorld(V(0, 0.7, 0))), broomUp);
+      const both = broomUp * sweeping, stick = UP.clone().transformDirection(broom.matrixWorld).transformDirection(a3.copy(torso.matrixWorld).invert());
+      if (broomUp > 0.01) {
+        hands[0].lerp(torso.worldToLocal(broom.localToWorld(V(0, lerp(0.6, 0.67, sweeping), 0))), broomUp);
+        hands[1].lerp(torso.worldToLocal(broom.localToWorld(V(0, 0.835, 0))), both);
       }
-      arms.forEach((arm, i) => reach(arm, hands[i]));
+      grasp(arms[0], hands[0], stick, broomUp);
+      grasp(arms[1], hands[1], stick, both);
       cloth.visible = held === 'cloth';
     },
   };
