@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kapi</string>
+    <string name="title_activity_main">Kapi</string>
+    <string name="package_name">lt.kapi.agronome</string>
+    <string name="custom_url_scheme">lt.kapi.agronome</string>
+</resources>
