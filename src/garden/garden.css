@@ -1,0 +1,12 @@
+.garden { position: relative; width: 100%; height: 100%; min-height: 260px; overflow: hidden; background: #12301b; }
+.garden canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.garden-tag { position: absolute; left: 0; top: 0; min-height: 44px; padding: 3px 11px; border: 2px solid #7fdc3c; border-radius: 14px; background: #12301be6; color: #fff; font: 800 15px/1.2 Nunito, sans-serif; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.garden-tag[hidden] { display: block; visibility: hidden; }
+.garden-tag b { display: block; font-size: 19px; }
+.garden-tag.dry, .garden-tag.hot { border-color: #ff9a2e; }
+.garden-tag.dry b, .garden-tag.hot b { color: #ffc27d; }
+.garden-tag.offline { border-color: #a9b5a5; }
+.garden-tag:focus-visible { outline: 3px solid #ffd257; outline-offset: 2px; }
+.garden-speech { position: absolute; left: 0; top: 0; margin: 0; width: max-content; max-width: min(260px, 60%); padding: 9px 15px; border-radius: 20px; background: #fff3dc; color: #2b2a1c; font: 400 19px/1.18 'Patrick Hand', cursive; text-align: center; opacity: 0; transition: opacity .25s; pointer-events: none; }
+.garden-speech.on { opacity: 1; }
+.garden-speech::after { content: ''; position: absolute; top: calc(100% - 7px); left: var(--tail, 50%); width: 15px; height: 15px; margin-left: -8px; background: inherit; transform: rotate(45deg); border-bottom-right-radius: 5px; }

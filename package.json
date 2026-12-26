@@ -1,7 +1,7 @@
 {
   "name": "kapi",
   "productName": "Kapi",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Kapi, išmanioji augalų agronomė",
   "author": "Kapi",
   "private": true,
@@ -50,13 +50,15 @@
     "@fontsource/nunito": "^6.0.0",
     "@fontsource/patrick-hand": "^6.0.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",

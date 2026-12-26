@@ -6,7 +6,7 @@ interface Level { at: number; moisture: number }
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 const KEY = 'kapi.sample';
-export const WATER_RAMP = 5000;
+export const WATER_RAMP = 10_000;
 
 const MODELS = [
   { id: 'demo-1', battery: 86, rate: 0.47, now: 68, since: 30, cycle: 96, temperature: 22.4 },
@@ -59,7 +59,7 @@ export class SampleSource implements SensorSource {
     const dried = (l: Level) => Math.max(3, l.moisture - (model.rate * (t - l.at)) / HOUR);
     let moisture = dried(list[i]);
     const ramp = (t - list[i].at) / WATER_RAMP;
-    if (i > 0 && ramp < 1) moisture = dried(list[i - 1]) + (moisture - dried(list[i - 1])) * Math.max(0, ramp);
+    if (i > 0 && ramp < 1) moisture = dried(list[i - 1]) + (moisture - dried(list[i - 1])) * Math.max(0, ramp) ** 3;
     const d = new Date(t);
     const hour = d.getHours() + d.getMinutes() / 60;
     const temperature = model.temperature + 1.4 * Math.sin(((hour - 9) * Math.PI) / 12) + 0.4 * Math.sin(t / HOUR / 31);

@@ -8,7 +8,7 @@ import { Plants } from './Plants';
 import { Settings } from './Settings';
 
 export type Screen = 'home' | 'history' | 'plants' | 'settings' | 'ask';
-export interface PageProps { kapi: Kapi; go: (screen: Screen, plantId?: string) => void; plantId: string | undefined }
+export interface PageProps { kapi: Kapi; go: (screen: Screen, plantId?: string) => void; plantId: string | undefined; night: boolean }
 
 const NAV = [['home', 'Pagrindinis'], ['history', 'Istorija'], ['plants', 'Augalai'], ['settings', 'Nustatymai']] as const;
 const PAGES = { home: Home, history: History, plants: Plants, settings: Settings, ask: Ask };
@@ -30,7 +30,8 @@ export function App() {
   };
   const Page = PAGES[screen];
   const date = new Date(kapi.now);
-  const night = kapi.settings.night && (date.getHours() >= 22 || date.getHours() < 7);
+  const asleep = date.getHours() >= 22 || date.getHours() < 7;
+  const night = kapi.settings.night && asleep;
   const current = kapi.plants.find((p) => p.id === plantId)?.id ?? kapi.plants[0]?.id;
 
   return (
@@ -49,7 +50,7 @@ export function App() {
             <img src="./img/kapi.webp" alt="" />
           </aside>
         )}
-        {kapi.loaded && <Page kapi={kapi} go={go} plantId={current} />}
+        {kapi.loaded && <Page kapi={kapi} go={go} plantId={current} night={asleep} />}
       </main>
       <nav aria-label="Pagrindinis meniu">
         {NAV.map(([id, label]) => (

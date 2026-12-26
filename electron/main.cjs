@@ -20,8 +20,6 @@ function start() {
   window = new BrowserWindow({
     width: 1100, height: 700, minWidth: 380, minHeight: 560, backgroundColor: '#14291A',
     icon: path.join(__dirname, 'icon.png'),
-    // Be šito paslėptame lange sulėtėtų jutiklių stebėjimas.
-    webPreferences: { backgroundThrottling: false },
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url);
