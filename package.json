@@ -1,7 +1,7 @@
 {
   "name": "kapi",
   "productName": "Kapi",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Kapi, išmanioji augalų agronomė",
   "author": "Kapi",
   "private": true,

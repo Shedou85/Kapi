@@ -61,6 +61,7 @@ interface Placed {
 export class Room {
   private renderer: WebGLRenderer;
   private scene = new Scene();
+  private wall: Mesh;
   private camera = new PerspectiveCamera(30, 1, 0.1, 40);
   private sky = new HemisphereLight('#dff0d0', '#6b4526', 1.15);
   private sun = new DirectionalLight('#ffd9a0', 3.1);
@@ -119,9 +120,9 @@ export class Room {
     background.repeat.set(1, 0.77);
     background.offset.set(0, 0.23);
     this.back = new MeshBasicMaterial({ map: background, toneMapped: false });
-    const wall = new Mesh(new PlaneGeometry(9.2, 4.15), this.back);
-    wall.position.set(0, 2.02, -2.3);
-    scene.add(wall);
+    this.wall = new Mesh(new PlaneGeometry(9.2, 4.15), this.back);
+    this.wall.position.set(0, 2.02, -2.3);
+    scene.add(this.wall);
 
     const boards = planks(25, 38, 27, 6);
     boards.repeat.set(3, 2);
@@ -237,6 +238,10 @@ export class Room {
     this.renderer.setSize(this.size.w, this.size.h, false);
     this.camera.aspect = this.size.w / this.size.h;
     this.camera.updateProjectionMatrix();
+    // Labai plačiame lange fonas padidinamas, kad šonuose neliktų juodų kraštų.
+    const cover = max(1, this.camera.aspect / 2.15);
+    this.wall.scale.setScalar(cover);
+    this.wall.position.y = 4.15 * cover / 2 - 0.055;
   }
 
   /** Nupiešia kadrą. dt = 0 reiškia vieną nejudantį vaizdą. */
