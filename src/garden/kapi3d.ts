@@ -1,11 +1,13 @@
 import {
-  BufferAttribute, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, Group,
-  InstancedBufferAttribute, InstancedBufferGeometry, LatheGeometry, type Material, MathUtils, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry,
+  BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, Group,
+  LatheGeometry, type Material, MathUtils, MeshBasicMaterial, type Object3D, PlaneGeometry,
   Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import type { Actor } from './actor';
 import { BROOM, type Goal, type Hand } from './brain';
-import { createLeaf, matte, paint, random, solid } from './plants3d';
+import { createFabrics } from './fabrics';
+import { createFur } from './fur';
+import { createLeaf, matte, paint, solid } from './plants3d';
 
 const { sin, cos, PI, abs, max, min, sqrt, hypot, exp } = Math;
 const { clamp, lerp, smoothstep } = MathUtils;
@@ -14,15 +16,19 @@ const UP = V(0, 1, 0);
 const damp = (a: number, b: number, rate: number, dt: number) => (dt ? a + (b - a) * (1 - exp(-rate * dt)) : b);
 const ball = (r = 1, a = 28, b = 20) => new SphereGeometry(r, a, b);
 const scaled = <T extends Object3D>(o: T, x: number, y: number, z: number) => { o.scale.set(x, y, z); return o; };
-type Vec = [number, number, number];
 
 // ---------- galvos forma: keli susilieję elipsoidai ----------
 const HEAD = V(0, -0.02, 0.05);
 const ellipsoid = (p: Vector3, x: number, y: number, z: number, a: number, b: number, c: number) => (hypot((p.x - x) / a, (p.y - y) / b, (p.z - z) / c) - 1) * min(a, b, c);
 const blend = (a: number, b: number, k: number) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return lerp(b, a, h) - k * h * (1 - h); };
 function headDistance(p: Vector3) {
-  const snout = blend(ellipsoid(p, 0, 0.02, -0.01, 0.29, 0.275, 0.27), ellipsoid(p, 0, -0.015, 0.23, 0.185, 0.165, 0.2), 0.11);
-  return blend(snout, min(ellipsoid(p, 0.15, -0.1, 0.08, 0.175, 0.165, 0.18), ellipsoid(p, -0.15, -0.1, 0.08, 0.175, 0.165, 0.18)), 0.09);
+  const x = abs(p.x), side = V(x, p.y, p.z);
+  let d = blend(ellipsoid(p, 0, 0.02, -0.01, 0.29, 0.275, 0.27), ellipsoid(p, 0, 0.012, 0.225, 0.19, 0.165, 0.195), 0.1);
+  d = blend(d, ellipsoid(side, 0.155, -0.1, 0.075, 0.18, 0.165, 0.18), 0.09);
+  d = blend(d, ellipsoid(p, 0, -0.15, 0.17, 0.2, 0.125, 0.19), 0.08);
+  // akiduobės iškilumas ir dvi viršutinės lūpos pagalvėlės
+  d = blend(d, ellipsoid(side, 0.19, 0.075, 0.225, 0.08, 0.085, 0.08), 0.05);
+  return blend(d, ellipsoid(side, 0.058, -0.045, 0.345, 0.09, 0.085, 0.085), 0.035);
 }
 /** Galvos paviršiaus taškas duota kryptimi. */
 function onHead(direction: Vector3, off = 0) {
@@ -39,55 +45,14 @@ function headNormal(p: Vector3) {
   const slope = (axis: 'x' | 'y' | 'z') => { const a = p.clone(), b = p.clone(); a[axis] += 0.004; b[axis] -= 0.004; return headDistance(a) - headDistance(b); };
   return V(slope('x'), slope('y'), slope('z')).normalize();
 }
+const facing = (a: number, e: number) => V(sin(a) * cos(e), sin(e), cos(a) * cos(e));
+/** Lūpos linija: per vidurį žemiau, kampučiai pakyla į šypseną. */
+const lip = (a: number) => -0.33 + 0.72 * a * a;
 const eyeDirection = (side: number) => V(side * 0.66, 0.27, 0.66).normalize();
 
-// ---------- kailis: tas pats paviršius keliais vis retesniais sluoksniais ----------
-const LAYERS = 16;
-const FUR_VERTEX = /* glsl */ `
-vec3 transformed = position + (normal * layer + uComb * layer * layer) * uLength * fluff;
-vLayer = fluff < .04 && layer > 0. ? 2. : layer;
-vRoot = position;`;
-const furFragment = (density: number) => /* glsl */ `#include <color_fragment>
-vec3 cell = vRoot * ${density.toFixed(1)};
-float hair = furHash(floor(cell)), away = length(fract(cell) - .5);
-if (vLayer > 0. && (vLayer > 1.5 || away > .72 * (1. - vLayer * .82) || vLayer > .35 + .65 * hair)) discard;
-diffuseColor.rgb *= mix(.5, 1.2, vLayer) * (.88 + .24 * furHash(floor(vRoot * 21.))) * (.86 + .28 * hair);`;
-
 export function createKapi3D(): Actor {
-  const furs: InstancedBufferGeometry[] = [];
-  function fur(parent: Object3D, base: BufferGeometry, { length = 0.028, color = '#fff', painted = false, density = 95, comb = [0, -0.6, -0.35] as Vec } = {}) {
-    const geometry = new InstancedBufferGeometry();
-    geometry.index = base.index;
-    for (const [name, attribute] of Object.entries(base.attributes)) geometry.setAttribute(name, attribute);
-    if (!base.attributes.fluff) geometry.setAttribute('fluff', new BufferAttribute(new Float32Array(base.attributes.position.count).fill(1), 1));
-    geometry.setAttribute('layer', new InstancedBufferAttribute(Float32Array.from({ length: LAYERS }, (_, i) => i / (LAYERS - 1)), 1));
-    geometry.instanceCount = LAYERS;
-    const material = matte(color, { vertexColors: painted, roughness: 1 });
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uLength = { value: length };
-      shader.uniforms.uComb = { value: V(...comb) };
-      shader.vertexShader = `attribute float layer, fluff;\nuniform float uLength;\nuniform vec3 uComb;\nvarying float vLayer;\nvarying vec3 vRoot;\n${shader.vertexShader.replace('#include <begin_vertex>', FUR_VERTEX)}`;
-      shader.fragmentShader = `varying float vLayer;\nvarying vec3 vRoot;\nfloat furHash(vec3 p) { p = fract(p * .3183 + .1) * 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }\n${shader.fragmentShader.replace('#include <color_fragment>', furFragment(density))}`;
-    };
-    material.customProgramCacheKey = () => `fur${density}`;
-    const mesh = new Mesh(geometry, material);
-    mesh.frustumCulled = false;
-    mesh.receiveShadow = true;
-    parent.add(mesh);
-    furs.push(geometry);
-    // Šešėlį meta tik pats kūnas, be plaukelių.
-    const caster = new Mesh(base, new MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-    caster.castShadow = true;
-    parent.add(caster);
-  }
-
-  const felt = (base: string, spots: string) => paint(256, 256, (g) => {
-    g.fillStyle = base; g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 9000; i++) { g.fillStyle = random() < 0.5 ? spots : 'rgba(255,255,210,.10)'; g.fillRect(random() * 256, random() * 256, 1 + random() * 3, 1); }
-  });
-  const denim = matte('#fff', { map: felt('#54803f', 'rgba(16,50,16,.28)'), roughness: 0.95 });
-  const hatFelt = matte('#fff', { map: felt('#7fae48', 'rgba(40,80,20,.25)'), roughness: 1, side: DoubleSide });
-  const shirt = matte('#f3e4c4', { roughness: 0.95 }), stitch = matte('#d8c25a'), paw = matte('#5a3a2b', { roughness: 0.55 });
+  const fur = createFur(), { denim, sewn, hat: hatFelt, linen: shirt, hair, tin } = createFabrics();
+  const paw = matte('#7a5a4c', { roughness: 0.6 });
   const gold = matte('#e2ab38', { metalness: 0.7, roughness: 0.35 }), dark = matte('#24140e', { roughness: 0.4 });
   const leaf = createLeaf(), leafGreen = matte('#6fae3c', { side: DoubleSide });
 
@@ -97,9 +62,9 @@ export function createKapi3D(): Actor {
   root.add(hips);
   hips.add(torso);
   torso.position.y = -0.3;
-  scaled(solid(torso, ball(), denim, 0, 0.45), 0.305, 0.27, 0.275);
+  scaled(solid(torso, ball(), denim, 0, 0.45), 0.315, 0.275, 0.285);
   scaled(solid(torso, ball(), shirt, 0, 0.63), 0.255, 0.23, 0.225);
-  const BELLY = [[0.45, 0.305, 0.27, 0.275], [0.63, 0.255, 0.23, 0.225]];
+  const BELLY = [[0.45, 0.315, 0.275, 0.285], [0.63, 0.255, 0.23, 0.225]];
   /** Audinio lopas, prigludęs prie pilvo. */
   function patch(x0: number, y0: number, w: number, h: number, off: number, material: Material) {
     const g = new PlaneGeometry(w, h, 14, 10), p = g.attributes.position;
@@ -110,15 +75,22 @@ export function createKapi3D(): Actor {
     g.computeVertexNormals();
     solid(torso, g, material);
   }
-  patch(0, 0.635, 0.3, 0.2, 0.012, denim); patch(0, 0.725, 0.29, 0.012, 0.016, stitch);
-  patch(0, 0.63, 0.15, 0.1, 0.02, denim); patch(0, 0.678, 0.15, 0.008, 0.024, stitch);
+  patch(0, 0.645, 0.31, 0.21, 0.014, sewn(0.31, 0.21, { round: 0.12 }));
+  patch(0, 0.63, 0.15, 0.11, 0.024, sewn(0.15, 0.11));
   for (const s of [-1, 1]) {
-    patch(s * 0.17, 0.46, 0.13, 0.12, 0.012, denim); patch(s * 0.17, 0.517, 0.13, 0.008, 0.017, stitch);
+    patch(s * 0.18, 0.46, 0.17, 0.15, 0.014, sewn(0.17, 0.15));
     const strap = new CatmullRomCurve3([V(s * 0.125, 0.71, 0.2), V(s * 0.15, 0.8, 0.13), V(s * 0.15, 0.83, 0), V(s * 0.12, 0.76, -0.16), V(s * 0.07, 0.6, -0.235)]);
-    solid(torso, new TubeGeometry(strap, 20, 0.024, 8), denim);
-    solid(torso, ball(0.025, 14, 10), gold, s * 0.122, 0.712, 0.205);
+    scaled(solid(torso, new TubeGeometry(strap, 24, 0.028, 10), denim), 1, 1, 1);
+    // sagtis: žiedas ir saga
+    const buckle = solid(torso, new TorusGeometry(0.031, 0.0065, 8, 22), gold, s * 0.128, 0.742, 0.206);
+    buckle.rotation.x = -0.75;
+    scaled(solid(torso, ball(0.024, 16, 12), gold, s * 0.122, 0.708, 0.222), 1, 1, 0.55);
   }
-  solid(torso, new CapsuleGeometry(0.016, 0.05, 4, 8), matte('#e08a3a'), -0.2, 0.53, 0.21).rotation.z = 0.15;
+  // klostė per vidurį ir sodo kastuvėlis kišenėje
+  solid(torso, new CapsuleGeometry(0.02, 0.06, 6, 12), matte('#d9823a', { roughness: 0.45 }), -0.2, 0.55, 0.225).rotation.set(-0.15, 0, 0.12);
+  solid(torso, new CylinderGeometry(0.02, 0.02, 0.012, 12), tin, -0.196, 0.507, 0.235);
+  // kaklas
+  fur.cover(torso, ball(1, 24, 16).scale(0.17, 0.11, 0.16).translate(0, 0.79, 0.02), { length: 0.024, color: '#c67a3c', repeat: [6, 3] });
 
   // ---------- galva ----------
   const neck = new Group(), head = new Group();
@@ -126,51 +98,97 @@ export function createKapi3D(): Actor {
   head.position.y = 0.25;
   torso.add(neck);
   neck.add(head);
+  neck.scale.setScalar(1.08);
   {
     const g = ball(1, 72, 54), p = g.attributes.position, n = g.attributes.normal, colors: number[] = [], short: number[] = [];
-    const coat = new Color('#d08a48'), light = new Color('#dc9c55'), nose = new Color('#6a4433'), blush = new Color('#d9775a'), c = new Color();
+    const coat = new Color('#c67a3c'), light = new Color('#dfa05c'), nose = new Color('#8d6b60'), blush = new Color('#dd7a5c'), lid = new Color('#d1935a'), c = new Color();
     const eyes = [1, -1].map((s) => onHead(eyeDirection(s))), cheeks = [1, -1].map((s) => onHead(V(s * 0.85, -0.18, 0.5).normalize()));
     for (let i = 0; i < p.count; i++) {
       const q = onHead(V(p.getX(i), p.getY(i), p.getZ(i)).normalize()), m = headNormal(q);
       p.setXYZ(i, q.x, q.y, q.z);
       n.setXYZ(i, m.x, m.y, m.z);
-      const isNose = smoothstep(q.z, 0.33, 0.4) * smoothstep(q.y, -0.07, -0.01) * (1 - smoothstep(q.y, 0.1, 0.17));
+      const isNose = smoothstep(q.z - max(0, q.y - 0.04) * 0.55 - abs(q.x) * 0.3, 0.27, 0.325) * smoothstep(q.y, -0.135, -0.09);
       c.copy(coat).lerp(light, (1 - smoothstep(q.y, -0.14, 0.05)) * 0.75);
       for (const k of cheeks) c.lerp(blush, 0.55 * (1 - smoothstep(q.distanceTo(k), 0.03, 0.13)));
-      c.lerp(nose, isNose);
+      // Aplink burną kailis trumpas, kad nelįstų pro lūpas.
+      const turn = Math.atan2(q.x, q.z - HEAD.z), rise = Math.asin(clamp((q.y - HEAD.y) / q.distanceTo(HEAD), -1, 1));
+      const nearMouth = q.z > HEAD.z ? (1 - smoothstep(abs(turn), 0.46, 0.62)) * smoothstep(rise, -0.95, -0.8) * (1 - smoothstep(rise - lip(turn), 0, 0.08)) : 0;
+      const nearEye = 1 - smoothstep(min(q.distanceTo(eyes[0]), q.distanceTo(eyes[1])), 0.055, 0.105);
+      c.lerp(lid, nearEye * 0.8).lerp(nose, isNose);
       colors.push(c.r, c.g, c.b);
-      short.push(eyes.reduce((f, e) => f * smoothstep(q.distanceTo(e), 0.05, 0.1), (1 - 0.62 * smoothstep(q.z, 0.18, 0.34)) * (1 - isNose * 0.97)));
+      short.push((1 - 0.45 * smoothstep(q.z, 0.2, 0.36)) * (1 - isNose * 0.8) * (1 - nearEye * 0.9) * (1 - 0.9 * nearMouth));
     }
     g.setAttribute('color', new Float32BufferAttribute(colors, 3));
     g.setAttribute('fluff', new Float32BufferAttribute(short, 1));
-    fur(head, g, { length: 0.036, painted: true, density: 88, comb: [0, -0.45, -0.55] });
+    fur.cover(head, g, { length: 0.046, painted: true, repeat: [11, 6], comb: [0, -0.8, -0.8] });
   }
-  for (const s of [-1, 1]) scaled(solid(head, ball(1, 14, 10), dark, s * 0.062, 0.055, 0.408), 0.022, 0.017, 0.014).rotation.set(-0.5, s * 0.4, 0);
+  for (const s of [-1, 1]) {
+    const at = onHead(V(s * 0.19, 0.24, 1).normalize(), -0.004), nostril = new Group();
+    nostril.position.copy(at);
+    nostril.lookAt(at.clone().add(headNormal(at)));
+    head.add(nostril);
+    scaled(solid(nostril, ball(1, 16, 12), dark), 0.021, 0.016, 0.009).castShadow = false;
+    scaled(solid(nostril, new TorusGeometry(0.023, 0.007, 8, 22), matte('#8b675b', { roughness: 0.7 })), 1.05, 0.85, 0.8).castShadow = false;
+  }
+  // vagelė nuo nosies iki lūpos
+  solid(head, new TubeGeometry(new CatmullRomCurve3([0.12, 0.02, -0.08, -0.18, -0.27].map((e) => onHead(facing(0, e), 0.002))), 20, 0.0045, 6), dark).castShadow = false;
+  const lash = matte('#1c0f0a', { roughness: 0.35 }), skin = matte('#c9803f', { roughness: 0.9 });
+  const EYE = 0.074, LID = 1.3;
+  /** Akies obuolys: rudas vyzdys su šviesesniu žiedu, nupieštas ties rutulio priekiu. */
+  const gaze = paint(1024, 512, (g) => {
+    g.fillStyle = '#fff6e8'; g.fillRect(0, 0, 1024, 512);
+    const x = 256, y = 256, R = 142;
+    const ring = g.createRadialGradient(x, y + 34, 20, x, y, R);
+    ring.addColorStop(0, '#b9702f'); ring.addColorStop(0.6, '#7c4119'); ring.addColorStop(0.9, '#4a220c'); ring.addColorStop(1, '#241006');
+    g.fillStyle = ring; g.beginPath(); g.arc(x, y, R, 0, PI * 2); g.fill();
+    g.strokeStyle = 'rgba(236,170,96,.22)'; g.lineWidth = 3;
+    for (let i = 0; i < 56; i++) { const a = i / 56 * PI * 2; g.beginPath(); g.moveTo(x + cos(a) * 92, y + sin(a) * 92); g.lineTo(x + cos(a) * 124, y + sin(a) * 124); g.stroke(); }
+    g.fillStyle = '#0b0403'; g.beginPath(); g.arc(x, y, 88, 0, PI * 2); g.fill();
+  });
+  /** Lankas suplonėjančiais galais; ilgis – pusapskritimio dalimis. */
+  const taperedArc = (radius: number, tube: number, part: number) => {
+    const g = new TorusGeometry(radius, tube, 10, 28, PI * part), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const a = Math.atan2(p.getY(i), p.getX(i)), thick = 0.3 + 0.7 * sin(clamp(a / (PI * part), 0, 1) * PI), x = cos(a) * radius, y = sin(a) * radius;
+      p.setXYZ(i, x + (p.getX(i) - x) * thick, y + (p.getY(i) - y) * thick, p.getZ(i) * thick);
+    }
+    return g.rotateZ(PI * (1 - part) / 2);
+  };
   const eyes = [-1, 1].map((s) => {
-    const socket = new Group(), open = new Group(), iris = new Group();
-    socket.position.copy(onHead(eyeDirection(s), -0.022));
-    socket.rotation.set(-0.1, s * 0.62, 0);
+    const socket = new Group(), open = new Group(), iris = new Group(), glint = new Group(), upper = new Group(), closed = new Group();
+    socket.position.copy(onHead(eyeDirection(s), -0.042));
+    socket.rotation.set(-0.06, s * 0.66, 0);
     head.add(socket);
-    socket.add(open);
-    scaled(solid(open, ball(0.066), matte('#fffaf0', { roughness: 0.2 })), 0.92, 1.08, 0.75);
-    open.add(iris);
-    scaled(solid(iris, ball(0.05), matte('#6b3513', { roughness: 0.12 }), 0, 0, 0.026), 0.95, 1.1, 0.62);
-    scaled(solid(iris, ball(0.034), matte('#0c0503', { roughness: 0.05 }), 0, 0, 0.04), 0.95, 1.12, 0.62);
-    for (const [x, y, r] of [[-0.014, 0.02, 0.011], [0.014, -0.014, 0.006]]) solid(iris, ball(r, 10, 8), new MeshBasicMaterial({ color: '#fff' }), x, y, 0.061).castShadow = false;
-    const closed = solid(socket, new TorusGeometry(0.055, 0.0095, 8, 20, PI * 0.86), dark, 0, -0.026, 0.048);
-    closed.rotation.z = PI * 0.07;
-    const at = onHead(V(s * 0.55, 0.5, 0.66).normalize(), 0.022);
-    const brow = solid(head, new CapsuleGeometry(0.013, 0.055, 4, 8), matte('#5a3218'), at.x, at.y, at.z);
-    return { s, open, iris, closed, brow, browY: at.y };
+    socket.add(open, closed);
+    open.scale.set(0.95, 1.08, 0.82);
+    open.add(iris, glint);
+    solid(iris, ball(EYE, 36, 28), matte('#fff', { map: gaze, roughness: 0.12 }));
+    // Blizgesys lieka vietoje, kai akis pasisuka.
+    for (const [x, y, r] of [[-0.021, 0.025, 0.0125], [0.02, -0.02, 0.006]]) scaled(solid(glint, ball(r, 14, 10), new MeshBasicMaterial({ color: '#fff' }), x, y, sqrt(EYE * EYE - x * x - y * y)), 1, 1, 0.3).castShadow = false;
+    // Viršutinis vokas su blakstienomis. Mirksint jis nusileidžia.
+    open.add(upper);
+    solid(upper, new SphereGeometry(EYE * 1.06, 26, 12, 0, PI * 2, 0, LID), skin).castShadow = false;
+    solid(upper, new TorusGeometry(EYE * 1.06 * sin(LID), 0.0065, 8, 36), lash, 0, EYE * 1.06 * cos(LID)).rotation.x = PI / 2;
+    for (const k of [0, 1, 2]) {
+      const a = PI / 2 - s * (0.95 + k * 0.27), r = EYE * 1.06 * sin(LID);
+      const hair = solid(upper, new ConeGeometry(0.0062, 0.05 - k * 0.006, 6).translate(0, 0.022, 0), lash, cos(a) * r, EYE * 1.06 * cos(LID), sin(a) * r);
+      hair.rotation.set(0.5, 0, -s * (1.05 + k * 0.22));
+    }
+    solid(closed, taperedArc(0.066, 0.0125, 0.84), lash, 0, -0.03, 0.052);
+    for (const k of [0, 1, 2]) solid(closed, new ConeGeometry(0.0055, 0.036, 6).translate(0, 0.016, 0), lash, s * (0.062 - k * 0.006), -0.012 + k * 0.014, 0.05).rotation.set(0.2, 0, -s * (1.7 - k * 0.3));
+    const at = onHead(V(s * 0.55, 0.56, 0.66).normalize(), 0.026);
+    const brow = new Group();
+    brow.position.copy(at);
+    head.add(brow);
+    solid(brow, taperedArc(0.085, 0.017, 0.46), matte('#4d2a17', { roughness: 0.9 }), 0, -0.08);
+    return { s, open, iris, glint, upper, closed, brow, browY: at.y };
   });
   const lips = new PlaneGeometry(1, 1, 18, 6), tongueShape = new PlaneGeometry(1, 1, 12, 5);
-  const lip = (a: number) => -0.29 + 0.62 * a * a;
-  const facing = (a: number, e: number) => V(sin(a) * cos(e), sin(e), cos(a) * cos(e));
   solid(head, lips, matte('#5a1a1c', { roughness: 0.6, side: DoubleSide }));
   const tongue = solid(head, tongueShape, matte('#ee7f86', { side: DoubleSide, roughness: 0.45 }));
   const teeth = [-1, 1].map((s) => {
-    const at = onHead(facing(s * 0.047, lip(0) - 0.055), 0.016);
-    const tooth = solid(head, new CapsuleGeometry(0.0165, 0.016, 4, 10), matte('#fffbee', { roughness: 0.3 }), at.x, at.y, at.z);
+    const at = onHead(facing(s * 0.056, lip(0) - 0.05), 0.018);
+    const tooth = solid(head, new CapsuleGeometry(0.02, 0.022, 6, 12), matte('#fffbee', { roughness: 0.3 }), at.x, at.y, at.z);
     tooth.scale.z = 0.55;
     tooth.rotation.x = 0.28;
     return tooth;
@@ -183,7 +201,7 @@ export function createKapi3D(): Actor {
     const fill = (g: BufferGeometry, nx: number, ny: number, width: number, from: number, to: number, off: number) => {
       const p = g.attributes.position;
       for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
-        const u = i / nx * 2 - 1, height = 0.42 * open * sqrt(1 - u * u * 0.98) + 0.012;
+        const u = i / nx * 2 - 1, height = 0.46 * open * sqrt(1 - u * u * 0.98) + 0.012;
         const q = onHead(facing(u * width, lip(u * width) - lerp(from, to, j / ny) * height), off);
         p.setXYZ(j * (nx + 1) + i, q.x, q.y, q.z);
       }
@@ -195,28 +213,37 @@ export function createKapi3D(): Actor {
     if (tongue.visible) fill(tongueShape, 12, 5, 0.27, 0.55, 0.93, 0.018);
     for (const t of teeth) t.visible = value > 0.1;
   }
+  const hat = new Group();
+  hat.position.set(0, 0.168, -0.045);
+  hat.rotation.x = -0.34;
+  head.add(hat);
+  // Ausys išlindusios virš skrybėlės krašto.
   for (const s of [-1, 1]) {
     const ear = new Group();
-    ear.position.set(s * 0.27, 0.13, -0.06);
-    ear.rotation.set(0.1, s * 0.6, s * -0.5);
-    head.add(ear);
-    fur(ear, ball(1, 18, 14).scale(0.055, 0.065, 0.03), { length: 0.014, color: '#d08a48' });
-    scaled(solid(ear, ball(1, 12, 10), matte('#d08a72'), 0, 0, 0.022), 0.032, 0.04, 0.016);
+    ear.position.set(s * 0.285, 0.055, -0.045);
+    ear.rotation.set(0.25, s * 0.75, s * -0.75);
+    hat.add(ear);
+    fur.cover(ear, ball(1, 20, 16).scale(0.062, 0.075, 0.032), { length: 0.014, color: '#7a5240', repeat: [2, 1] });
+    scaled(solid(ear, ball(1, 16, 12), matte('#d98674'), 0, 0.004, 0.03), 0.04, 0.052, 0.018);
   }
-  const hat = new Group();
-  hat.position.set(0, 0.15, -0.03);
-  hat.rotation.x = -0.27;
-  head.add(hat);
   {
-    const profile = [[0, 0.225], [0.1, 0.218], [0.19, 0.18], [0.25, 0.1], [0.272, 0.02], [0.3, -0.002], [0.37, -0.02], [0.43, -0.055], [0.462, -0.1], [0.47, -0.112], [0.46, -0.112], [0.42, -0.07], [0.36, -0.034], [0.28, -0.018]];
-    const g = new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)).reverse(), 64), p = g.attributes.position;
+    const profile = [[0, 0.215], [0.06, 0.214], [0.13, 0.2], [0.2, 0.165], [0.25, 0.105], [0.275, 0.03], [0.3, 0.002], [0.35, -0.02], [0.405, -0.06], [0.445, -0.115], [0.462, -0.155], [0.466, -0.17], [0.456, -0.172], [0.436, -0.125], [0.395, -0.075], [0.345, -0.037], [0.285, -0.02]];
+    const g = new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)).reverse(), 64, PI), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i), r = hypot(x, z);
-      if (r > 0.29) p.setY(i, p.getY(i) + sin(Math.atan2(x, z) * 3 + 0.7) * (r - 0.29) * 0.12 + smoothstep(z, 0.1, 0.45) * 0.045);
+      if (r > 0.29) p.setY(i, p.getY(i) + sin(Math.atan2(x, z) * 3 + 0.7) * (r - 0.29) * 0.12 + smoothstep(z, 0.08, 0.42) * 0.11);
     }
     g.computeVertexNormals();
     solid(hat, g, hatFelt);
-    solid(hat, new TorusGeometry(0.272, 0.018, 8, 48), matte('#5b8c34'), 0, 0.032).rotation.x = PI / 2;
+    solid(hat, new TorusGeometry(0.272, 0.018, 8, 48), matte('#5f7f2c', { roughness: 0.95 }), 0, 0.032).rotation.x = PI / 2;
+    // dygsniai palei kraštą
+    const thread = matte('#c9cf7a', { roughness: 0.9 }), dash = new CapsuleGeometry(0.0028, 0.018, 3, 6).rotateZ(PI / 2);
+    for (let i = 0; i < 64; i++) {
+      const a = i / 64 * PI * 2, x = sin(a) * 0.449, z = cos(a) * 0.449;
+      const mark = solid(hat, dash, thread, x, -0.118 + sin(a * 3 + 0.7) * 0.019 + smoothstep(z, 0.08, 0.42) * 0.11, z);
+      mark.rotation.y = a;
+      mark.castShadow = false;
+    }
   }
   function daisy(parent: Object3D, x: number, y: number, z: number, size: number) {
     const g = new Group(), white = matte('#fffdf4');
@@ -228,45 +255,49 @@ export function createKapi3D(): Actor {
     solid(g, ball(0.028, 14, 10), matte('#f7b51f'), 0, 0, 0.014).scale.z = 0.65;
     for (const a of [0.5, 2.5]) scaled(solid(g, leaf, leafGreen, cos(a) * 0.05, sin(a) * 0.05, -0.005), 0.11, 0.11, 0.05).rotation.z = a - PI / 2;
   }
-  daisy(hat, -0.2, 0.1, 0.2, 1.15); daisy(hat, 0.26, 0.09, 0.1, 0.85); daisy(head, -0.315, 0, 0.07, 0.82);
+  daisy(hat, -0.2, 0.1, 0.2, 1.15); daisy(hat, 0.26, 0.09, 0.1, 0.85); daisy(head, -0.352, 0.012, 0.085, 0.86);
   const braid: Group[] = [];
   {
     let link = new Group();
-    link.position.set(-0.275, -0.03, -0.06);
+    link.position.set(-0.285, -0.05, -0.05);
     head.add(link);
-    const a = matte('#80451f', { roughness: 0.85 }), b = matte('#935428', { roughness: 0.85 });
-    for (let i = 0; i < 7; i++) {
-      const next = new Group(), k = 1 - i * 0.05;
-      next.position.y = i ? -0.052 : 0;
+    scaled(solid(link, ball(1, 20, 16), hair, 0.015, 0.035, 0), 0.075, 0.075, 0.07);
+    for (let i = 0; i < 6; i++) {
+      const next = new Group(), k = 1 - i * 0.045;
+      next.position.y = i ? -0.056 : 0;
       link.add(next);
       braid.push(next);
-      for (const s of [-1, 1]) scaled(solid(next, ball(1, 14, 10), s > 0 ? a : b, s * 0.021 * k, -0.026 - (s > 0 ? 0.018 : 0), s * 0.008), 0.036 * k, 0.046 * k, 0.04 * k).rotation.z = s * 0.55;
+      for (const s of [-1, 1]) scaled(solid(next, ball(1, 18, 14), hair, s * 0.025 * k, -0.03 - (s > 0 ? 0.028 : 0), s * 0.012), 0.047 * k, 0.057 * k, 0.05 * k).rotation.z = s * 0.72;
       link = next;
     }
-    solid(link, new TorusGeometry(0.03, 0.014, 8, 18), matte('#86c440'), 0, -0.072).rotation.x = PI / 2;
-    for (let i = 0; i < 7; i++) solid(link, new ConeGeometry(0.018, 0.1, 8), i % 2 ? a : b, cos(i * 0.9) * 0.017, -0.12, sin(i * 0.9) * 0.017).rotation.set(PI + sin(i * 0.9) * 0.2, 0, -cos(i * 0.9) * 0.2);
+    const tie = matte('#86c440', { roughness: 0.5 });
+    for (const y of [-0.088, -0.11]) solid(link, new TorusGeometry(0.034, 0.0135, 10, 22), tie, 0, y).rotation.x = PI / 2;
+    // kuokštas gale
+    solid(link, new LatheGeometry([[0.026, 0.02], [0.044, -0.02], [0.047, -0.055], [0.034, -0.095], [0.012, -0.13], [0, -0.14]].map(([x, y]) => new Vector2(x, y)).reverse(), 18), hair, 0, -0.125);
   }
 
   // ---------- rankos ir kojos ----------
   const BONE = 0.2;
-  function bone(from: number, to: number) {
+  function bone(from: number, to: number, length = BONE) {
     const g = new CapsuleGeometry(1, 1, 8, 20), p = g.attributes.position, group = new Group();
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i), t = clamp(y + 0.5, 0, 1), r = lerp(from, to, t);
-      p.setXYZ(i, p.getX(i) * r, y > 0.5 ? BONE + (y - 0.5) * r : y < -0.5 ? (y + 0.5) * r : t * BONE, p.getZ(i) * r);
+      p.setXYZ(i, p.getX(i) * r, y > 0.5 ? length + (y - 0.5) * r : y < -0.5 ? (y + 0.5) * r : t * length, p.getZ(i) * r);
     }
     g.computeVertexNormals();
     torso.add(group);
     return [group, g] as const;
   }
   const arms = [-1, 1].map((s) => {
-    const [upper, sleeve] = bone(0.088, 0.082), [fore, skin] = bone(0.074, 0.058), hand = new Group();
+    const [upper, sleeve] = bone(0.094, 0.1, BONE * 0.5), [fore, skin] = bone(0.076, 0.062), hand = new Group();
     solid(upper, sleeve, shirt);
-    solid(upper, new TorusGeometry(0.076, 0.014, 8, 20), matte('#e5d2a8'), 0, BONE * 0.86).rotation.x = PI / 2;
-    fur(fore, skin, { length: 0.02, color: '#c98242', density: 110, comb: [0, 0.5, 0] });
+    solid(upper, new CylinderGeometry(0.103, 0.1, 0.05, 28, 1, true), shirt, 0, BONE * 0.62);
+    solid(upper, new TorusGeometry(0.1, 0.0085, 10, 30), shirt, 0, BONE * 0.74).rotation.x = PI / 2;
+    fur.cover(upper, new CapsuleGeometry(0.07, BONE * 0.7, 8, 20).translate(0, BONE * 0.62, 0), { length: 0.03, color: '#c67a3c', repeat: [4, 3], comb: [0, 0.9, 0] });
+    fur.cover(fore, skin, { length: 0.03, color: '#c67a3c', repeat: [4, 3], comb: [0, 0.9, 0] });
     torso.add(hand);
-    scaled(solid(hand, ball(1, 18, 14), paw), 0.055, 0.06, 0.05);
-    for (let i = 0; i < 4; i++) solid(hand, new CapsuleGeometry(0.017, 0.026, 4, 8), paw, (i - 1.5) * 0.027, 0.055, 0.012).rotation.x = 0.35;
+    scaled(solid(hand, ball(1, 18, 14), paw), 0.06, 0.066, 0.054);
+    for (let i = 0; i < 4; i++) solid(hand, new CapsuleGeometry(0.0195, 0.026, 4, 8), paw, (i - 1.5) * 0.027, 0.055, 0.012).rotation.x = 0.35;
     solid(hand, new CapsuleGeometry(0.017, 0.02, 4, 8), paw, -s * 0.05, 0.012, 0.02).rotation.z = s * 0.9;
     return { s, upper, fore, hand, shoulder: V(s * 0.225, 0.69, 0.05), at: V(s * 0.33, 0.41, 0.12) };
   });
@@ -283,10 +314,10 @@ export function createKapi3D(): Actor {
     arm.hand.quaternion.copy(arm.fore.quaternion);
   }
   const legs = [-1, 1].map((s) => {
-    const leg = solid(root, new CylinderGeometry(0.135, 0.142, 1, 22), denim), cuff = solid(root, new TorusGeometry(0.138, 0.02, 8, 24), matte('#5c9a48')), foot = new Group();
+    const leg = solid(root, new CylinderGeometry(0.143, 0.15, 1, 26), denim), cuff = solid(root, new LatheGeometry([[0.146, -0.026], [0.16, -0.026], [0.166, -0.018], [0.166, 0.02], [0.16, 0.028], [0.146, 0.028]].map(([x, y]) => new Vector2(x, y)), 32).rotateX(PI / 2), denim), foot = new Group();
     root.add(foot);
-    fur(foot, ball(1, 22, 16).scale(0.105, 0.085, 0.125).translate(0, 0.075, 0.01), { length: 0.02, color: '#d08a48', density: 110 });
-    for (let i = -1; i <= 1; i++) scaled(solid(foot, ball(1, 12, 10), paw, i * 0.058, 0.036, 0.118 - abs(i) * 0.014), 0.032, 0.034, 0.045);
+    fur.cover(foot, ball(1, 26, 18).scale(0.115, 0.09, 0.128).translate(0, 0.075, 0.01), { length: 0.028, color: '#c67a3c', repeat: [6, 3] });
+    for (let i = -1; i <= 1; i++) scaled(solid(foot, ball(1, 16, 12), paw, i * 0.066, 0.038, 0.118 - abs(i) * 0.02), 0.037, 0.039, 0.052);
     return { s, leg, cuff, foot };
   });
 
@@ -294,17 +325,20 @@ export function createKapi3D(): Actor {
   const can = new Group(), broom = new Group();
   object.add(can, broom);
   {
-    const tin = matte('#c9d0d2', { metalness: 0.45, roughness: 0.38, side: DoubleSide }), green = matte('#69b52c', { side: DoubleSide });
+    const green = matte('#4f9420', { side: DoubleSide });
     solid(can, new LatheGeometry([[0, 0], [0.135, 0], [0.138, 0.012], [0.105, 0.175], [0.112, 0.182], [0.1, 0.182], [0.095, 0.17], [0.06, 0.17]].map(([x, y]) => new Vector2(x, y)), 36), tin);
+    for (const [r, y] of [[0.1385, 0.012], [0.1285, 0.052], [0.109, 0.158], [0.108, 0.181]]) solid(can, new TorusGeometry(r, 0.0042, 8, 40), tin, 0, y).rotation.x = PI / 2;
     solid(can, new TorusGeometry(0.085, 0.0125, 8, 28, PI), tin, 0, 0.175).rotation.y = PI / 2;
     solid(can, new CylinderGeometry(0.015, 0.028, 0.235, 14), tin, 0, 0.13, 0.195).rotation.x = 0.95;
     solid(can, new CylinderGeometry(0.046, 0.02, 0.05, 20), tin, 0, 0.207, 0.305).rotation.x = 0.95;
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.013 * sqrt(i); solid(can, ball(0.0042, 6, 5), dark, cos(a) * r, 0.2222 - sin(a) * r * 0.81, 0.3265 + sin(a) * r * 0.58).castShadow = false; }
     for (const s of [-1, 1]) {
       const badge = new Group();
-      badge.position.set(s * 0.122, 0.065, 0);
-      badge.rotation.y = s * PI / 2;
+      badge.position.set(s * 0.131, 0.045, 0);
+      badge.rotation.set(0, s * PI / 2, 0);
+      badge.rotateX(-0.2);
       can.add(badge);
-      for (const k of [-1, 1]) scaled(solid(badge, leaf, green, 0, 0, 0.006), 0.075, 0.08, 0.012).rotation.z = k * 0.75;
+      for (const k of [-1, 1]) scaled(solid(badge, leaf, green, 0, 0, 0.006), 0.085, 0.13, 0.014).rotation.z = k * 0.85;
     }
     solid(broom, new CylinderGeometry(0.013, 0.013, 1, 10), matte('#b97a3f'), 0, 0.62);
     scaled(solid(broom, new CylinderGeometry(0.04, 0.055, 0.05, 12), matte('#5b9440'), 0, 0.17), 1.5, 1, 0.7);
@@ -328,11 +362,7 @@ export function createKapi3D(): Actor {
     object,
     above(out) { neck.getWorldPosition(out); out.y += 0.72; return out; },
     spout(out) { return can.localToWorld(out.set(0, 0.215, 0.33)); },
-    simplify() {
-      if (furs[0].instanceCount <= 7) return false;
-      for (const f of furs) f.instanceCount = max(7, f.instanceCount - 4);
-      return true;
-    },
+    simplify: () => fur.thin(),
     update(brain, time, dt) {
       const { body, goal, held } = brain;
       for (const key of Object.keys(p) as (keyof Smooth)[]) p[key] = damp(p[key], goal[key], RATE[key] ?? 8, dt);
@@ -373,15 +403,19 @@ export function createKapi3D(): Actor {
       if (blink < -0.13) blink = 1.6 + Math.random() * 3.4;
       const lids = max(p.happy, p.sleep, blink < 0 ? 1 : 0), resting = p.sleep > 0.5 || (blink < 0 && p.happy < 0.5);
       for (const e of eyes) {
-        const open = clamp(1 - lids, 0, 1);
-        e.open.scale.y = max(0.02, open);
-        e.open.visible = open > 0.12;
-        e.closed.visible = open <= 0.45;
+        const shut = lids > 0.88;
+        e.open.visible = !shut;
+        e.closed.visible = shut;
+        e.glint.visible = lids < 0.25;
+        e.upper.rotation.x = lerp(-0.44 + p.worried * 0.12, 1.5, clamp(lids / 0.88, 0, 1));
+        e.upper.rotation.z = -e.s * 0.26;
         e.closed.rotation.x = resting ? PI : 0;
-        e.closed.position.y = resting ? 0.012 : -0.026;
-        e.iris.position.x = clamp(-p.look * 0.02, -0.01, 0.01);
+        e.closed.position.y = resting ? -0.02 : 0;
+        e.closed.position.z = resting ? 0.104 : 0;
+        // Akys truputį suartintos, kad žiūrėtų į priekį, ir seka galvos posūkį.
+        e.iris.rotation.y = -e.s * 0.3 + clamp(-p.look * 0.35, -0.2, 0.2);
         e.brow.position.y = e.browY + p.happy * 0.012;
-        e.brow.rotation.set(0.3, e.s * 0.65, PI / 2 + e.s * (-0.18 - p.worried * 0.5 + p.happy * 0.1));
+        e.brow.rotation.set(-0.25, e.s * 0.65, e.s * (-0.18 - p.worried * 0.5 + p.happy * 0.1));
       }
       setMouth(p.mouth);
 
