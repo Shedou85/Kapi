@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "test": "vitest run",
+    "jutikliai": "node --env-file=.env server/check.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "desktop": "npm run build && electron .",
