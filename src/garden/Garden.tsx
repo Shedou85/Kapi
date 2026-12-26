@@ -87,7 +87,7 @@ export function Garden({ plants, night = false, onPlantTap, fallback = null, ref
       };
       const fit = () => { room!.resize(box.current!.clientWidth, box.current!.clientHeight); draw(0); };
       refresh();
-      void document.fonts.load('800 40px Nunito', 'Aąčęėįšųūž').then(() => { if (!gone) { room!.redrawSigns(); if (calm) draw(0); } }).catch(() => {});
+      void document.fonts.load('800 40px Nunito', 'Aąčęėįšųūž').then(() => { if (!gone) { room!.redrawLabels(); if (calm) draw(0); } }).catch(() => {});
       watcher = new ResizeObserver(fit);
       watcher.observe(box.current!);
       if (!calm) frame = requestAnimationFrame((now) => { last = now; loop(now); });

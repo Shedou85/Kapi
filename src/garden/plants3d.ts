@@ -47,6 +47,8 @@ at.rotation.order = 'YXZ';
 
 export function createPlantKit() {
   const pot = new LatheGeometry([[0, 0], [0.095, 0], [0.135, 0.2], [0.15, 0.2], [0.153, 0.25], [0.13, 0.25], [0.125, 0.215], [0, 0.215]].map(([x, y]) => new Vector2(x, y)), 28);
+  // Žmogaus augalų vazonas didesnis, kad ant jo tilptų etiketė (žr. label.ts).
+  const bigPot = new LatheGeometry([[0, 0], [0.17, 0], [0.24, 0.32], [0.262, 0.32], [0.268, 0.4], [0.238, 0.4], [0.232, 0.355], [0, 0.355]].map(([x, y]) => new Vector2(x, y)), 36);
   const clay = matte('#c0683a', { roughness: 0.9 }), soil = matte('#3a2416', { roughness: 1 }), stem = matte('#5c7a2c');
   const soilShape = new CircleGeometry(0.128, 24);
   const leaf = createLeaf();
@@ -103,56 +105,62 @@ export function createPlantKit() {
     mesh.castShadow = true;
     group.add(mesh);
   }
-  function potted(color?: string) {
-    const group = new Group();
-    solid(group, pot, color ? matte(color, { roughness: 0.6 }) : clay);
-    solid(group, soilShape, soil, 0, 0.217).rotation.x = -PI / 2;
-    return group;
+  /** `grow` yra tai, kas auga vazone. */
+  function potted(big = false, color?: string) {
+    const group = new Group(), grow = new Group();
+    solid(group, big ? bigPot : pot, color ? matte(color, { roughness: 0.6 }) : clay);
+    const earth = solid(group, soilShape, soil, 0, big ? 0.358 : 0.217);
+    earth.rotation.x = -PI / 2;
+    if (big) { earth.scale.setScalar(1.83); grow.scale.setScalar(1.2); grow.position.y = 0.095; }
+    group.add(grow);
+    return { group, grow };
   }
 
-  const kinds: (() => PlantModel)[] = [
-    () => {
-      const group = potted(), trunk = solid(group, new CylinderGeometry(0.011, 0.016, 0.42, 8), stem, 0, 0.4);
-      const set = leaves(group, [...ring(5, 0.3, 1.15, 0.24), ...ring(5, 0.42, 0.95, 0.25), ...ring(5, 0.54, 0.6, 0.22), ...ring(3, 0.6, 0.2, 0.17)], '#dff5c0');
+  const kinds: ((big: boolean) => PlantModel)[] = [
+    (big) => {
+      const { group, grow } = potted(big), trunk = solid(grow, new CylinderGeometry(0.011, 0.016, 0.42, 8), stem, 0, 0.4);
+      const set = leaves(grow, [...ring(5, 0.3, 1.15, 0.24), ...ring(5, 0.42, 0.95, 0.25), ...ring(5, 0.54, 0.6, 0.22), ...ring(3, 0.6, 0.2, 0.17)], '#dff5c0');
       return { group, droop: (d) => { set(d); trunk.scale.y = 1 - d * 0.1; } };
     },
-    () => {
-      const group = potted();
-      const set = leaves(group, [...ring(7, 0.22, 1.25, 0.27, 0.03), ...ring(7, 0.32, 1, 0.25, 0.03), ...ring(5, 0.4, 0.75, 0.2)], '#b9dc98');
+    (big) => {
+      const { group, grow } = potted(big);
+      const set = leaves(grow, [...ring(7, 0.22, 1.25, 0.27, 0.03), ...ring(7, 0.32, 1, 0.25, 0.03), ...ring(5, 0.4, 0.75, 0.2)], '#b9dc98');
       const heads = [[-0.11, 0.34, 0.06, 0.135], [0.12, 0.38, 0.02, 0.145], [0, 0.31, -0.12, 0.12], [0.03, 0.27, 0.17, 0.11]].map(([x, y, z, r]) => {
         const branch = new Group();
         branch.position.y = 0.22;
-        group.add(branch);
+        grow.add(branch);
         solid(branch, new CylinderGeometry(0.008, 0.01, 0.32, 6), stem, x * 0.5, 0.16, z * 0.5).rotation.set(z * 1.4, 0, -x * 1.4);
         blossom(branch, x, y, z, r);
         return { branch, x, z };
       });
       return { group, droop: (d) => { set(d); for (const h of heads) h.branch.rotation.set(h.z * (h.z > 0.1 ? 1 : 4.5) * d, 0, -h.x * 4.5 * d); } };
     },
-    () => { const group = potted(); return { group, droop: leaves(group, [...ring(8, 0.2, 1.1, 0.28), ...ring(7, 0.24, 0.6, 0.32), ...ring(4, 0.25, 0.2, 0.28)], '#c9ef9a') }; },
-    () => { const group = potted('#e8dcc0'); return { group, droop: leaves(group, ring(9, 0.2, 0.12, 0.5, 0.05), '#8fc27a') }; },
+    (big) => { const { group, grow } = potted(big); return { group, droop: leaves(grow, [...ring(8, 0.2, 1.1, 0.28), ...ring(7, 0.24, 0.6, 0.32), ...ring(4, 0.25, 0.2, 0.28)], '#c9ef9a') }; },
+    (big) => { const { group, grow } = potted(big, '#e8dcc0'); return { group, droop: leaves(grow, ring(9, 0.2, 0.12, 0.5, 0.05), '#8fc27a') }; },
   ];
 
   return {
-    plant: (index: number) => kinds[index % kinds.length](),
-    /** Žmogaus nuotrauka mediniame rėmelyje. */
+    plant: (index: number, big = false) => kinds[index % kinds.length](big),
+    /** Žmogaus nuotrauka mediniame rėmelyje, įsmeigtame į vazoną. */
     photo(map: Texture): PlantModel {
-      const group = new Group(), frame = new Group();
+      const { group } = potted(true), frame = new Group();
       const { width, height } = map.image as { width: number; height: number };
-      const k = 0.62 / Math.max(width, height), w = width * k, h = height * k;
+      const k = 0.56 / Math.max(width, height), w = width * k, h = height * k;
       solid(frame, new BoxGeometry(w + 0.07, h + 0.07, 0.035), wood, 0, h / 2 + 0.035);
       solid(frame, new PlaneGeometry(w, h), new MeshStandardMaterial({ map, roughness: 0.6 }), 0, h / 2 + 0.035, 0.019);
-      frame.rotation.x = -0.1;
+      solid(frame, new CylinderGeometry(0.014, 0.014, 0.2, 8), wood, 0, -0.02, -0.01);
+      frame.position.y = 0.42;
+      frame.rotation.x = -0.06;
       group.add(frame);
       return { group, droop: () => {} };
     },
     trailing() {
-      const group = potted('#dfe7d2');
+      const { group } = potted(false, '#dfe7d2');
       leaves(group, Array.from({ length: 30 }, (_, i) => ({ turn: random() * 2.6 - 1.3 + (i % 2) * 0.2, y: 0.25 - i / 30 * 0.75, out: 0.14 + random() * 0.06, tilt: 2.1 + random() * 0.5, size: 0.17 })), '#c5ee94');
       return group;
     },
     cactus() {
-      const group = potted();
+      const { group } = potted();
       solid(group, new SphereGeometry(0.14, 20, 14), matte('#5f9a4a', { flatShading: true }), 0, 0.33).scale.y = 1.25;
       const bloom = solid(group, petal, matte('#ff8bb0', { side: DoubleSide }), 0, 0.51, 0.02);
       bloom.scale.setScalar(0.06);

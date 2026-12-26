@@ -5,7 +5,7 @@ import {
 } from 'three';
 import type { Actor } from './actor';
 import type { Brain, GardenPlant, Spot } from './brain';
-import { createSign } from './sign';
+import { createLabel } from './label';
 import { createPlantKit, matte, paint, type PlantModel, random, solid } from './plants3d';
 
 const { sin, PI, min, max } = Math;
@@ -49,7 +49,7 @@ const GLOW = new Color('#ffd98a');
 interface Placed {
   key: string;
   model: PlantModel;
-  sign: ReturnType<typeof createSign>;
+  label: ReturnType<typeof createLabel>;
   halo: Mesh<PlaneGeometry, MeshBasicMaterial>;
   materials: MeshStandardMaterial[];
   dry: number;
@@ -163,7 +163,7 @@ export class Room {
       if (old?.key !== key) this.build(p, i, key);
       this.place(p.id);
       const m = this.models.get(p.id)!, text = [p.name, p.status, Math.round(p.moisture ?? -1)].join();
-      if (m.text !== text) { m.text = text; m.sign.draw(p); }
+      if (m.text !== text) { m.text = text; m.label.draw(p); }
     });
     this.decorate(this.plants.length > PER_SHELF);
   }
@@ -180,15 +180,15 @@ export class Room {
         o.material.emissiveIntensity = 0;
         materials.push(o.material);
       });
-      const halo = new Mesh(new PlaneGeometry(1.25, 1.45), new MeshBasicMaterial({ map: this.haloMap, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, toneMapped: false }));
-      this.models.set(p.id, { key, model, sign: old?.sign ?? createSign(), halo, materials, dry: old?.dry ?? 0, shown: -1, glow: old?.glow ?? 0, text: old?.text ?? '' });
+      const halo = new Mesh(new PlaneGeometry(1.5, 1.75), new MeshBasicMaterial({ map: this.haloMap, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, toneMapped: false }));
+      this.models.set(p.id, { key, model, label: old?.label ?? createLabel(), halo, materials, dry: old?.dry ?? 0, shown: -1, glow: old?.glow ?? 0, text: old?.text ?? '' });
       const placed = this.models.get(p.id)!;
-      this.scene.add(model.group, placed.sign.group, halo);
+      this.scene.add(model.group, placed.label.group, halo);
       this.place(p.id);
     };
-    if (!p.photo) return put(this.kit.plant(index));
+    if (!p.photo) return put(this.kit.plant(index, true));
     // Kol nuotrauka kraunasi arba jei ji sugadinta, stovi pieštas augalas.
-    put(this.kit.plant(index));
+    put(this.kit.plant(index, true));
     new TextureLoader().load(p.photo, (map) => {
       if (this.dead || this.models.get(p.id)?.key !== key) return map.dispose();
       map.colorSpace = SRGBColorSpace;
@@ -200,11 +200,11 @@ export class Room {
     const s = this.spots.get(id), m = this.models.get(id);
     if (!s || !m) return;
     m.model.group.position.set(s.x, s.y, s.z);
-    m.sign.group.position.set(s.x, s.y, s.z + (s.y > 0.5 ? 0.24 : 0.28));
-    m.halo.position.set(s.x, s.y + 0.42, s.z - 0.24);
+    m.label.group.position.set(s.x, s.y, s.z);
+    m.halo.position.set(s.x, s.y + 0.5, s.z - 0.24);
   }
   private drop(m: Placed) {
-    this.scene.remove(m.model.group, m.sign.group, m.halo);
+    this.scene.remove(m.model.group, m.label.group, m.halo);
     release(m.model.group);
     m.halo.geometry.dispose();
     m.halo.material.dispose();
@@ -225,8 +225,8 @@ export class Room {
     put(this.kit.plant(2).group, 1, 0.65, 0.8);
   }
 
-  /** Kai įsikrauna šriftas, lentelės perrašomos juo. */
-  redrawSigns() { for (const p of this.plants) this.models.get(p.id)?.sign.draw(p); }
+  /** Kai įsikrauna šriftas, etiketės perrašomos juo. */
+  redrawLabels() { for (const p of this.plants) this.models.get(p.id)?.label.draw(p); }
 
   resize(w: number, h: number) {
     this.size = { w: max(1, w), h: max(1, h) };
@@ -257,10 +257,10 @@ export class Room {
       for (const material of m.materials) material.emissiveIntensity = m.glow * 0.07;
       m.halo.material.opacity = m.glow * 0.7;
       m.halo.visible = m.glow > 0.01;
-      const size = this.spots.get(p.id)!.y > 0.5 ? 0.8 : 1.08;
+      const size = this.spots.get(p.id)!.y > 0.5 ? 0.85 : 1.08;
       m.model.group.scale.setScalar(size * (1 + m.glow * 0.07));
-      m.sign.group.scale.setScalar((size > 1 ? 1 : 0.9) * (1 + m.glow * 0.07));
-      m.model.group.rotation.z = brain.pouringOn === p.id ? sin(this.time * 13) * 0.012 : 0;
+      m.label.group.scale.copy(m.model.group.scale);
+      m.model.group.rotation.z = m.label.group.rotation.z = brain.pouringOn === p.id ? sin(this.time * 13) * 0.012 : 0;
     }
     this.actor.update(brain, this.time, dt);
     this.shadow.position.set(body.x, 0.006, body.z);
@@ -299,7 +299,7 @@ export class Room {
       }
       const t = d.age;
       this.item.position.set(d.from.x + d.speed.x * t, d.from.y + d.speed.y * t - 3.2 * t * t, d.from.z + d.speed.z * t);
-      this.item.scale.setScalar(t < 0.5 && this.item.position.y > 0.36 ? 1 : 0);
+      this.item.scale.setScalar(t < 0.5 && this.item.position.y > 0.5 ? 1 : 0);
       this.item.updateMatrix();
       this.drops.setMatrixAt(i, this.item.matrix);
     });
@@ -310,11 +310,11 @@ export class Room {
     this.point.set(x, y, z).project(this.camera);
     return { x: (this.point.x * 0.5 + 0.5) * this.size.w, y: (0.5 - this.point.y * 0.5) * this.size.h };
   }
-  /** Augalo ir lentelės plotas ekrane, kad jį būtų galima paliesti. */
+  /** Augalo su vazonu plotas ekrane, kad jį būtų galima paliesti. */
   area(id: string) {
     const s = this.spots.get(id);
     if (!s) return;
-    const a = this.project(s.x - 0.33, s.y + 0.92, s.z), b = this.project(s.x + 0.33, s.y, s.z + 0.22);
+    const a = this.project(s.x - 0.36, s.y + 1, s.z), b = this.project(s.x + 0.36, s.y, s.z + 0.22);
     return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
   }
   aboveKapi() { const { x, y, z } = this.actor.above(new Vector3()); return this.project(x, y, z); }
